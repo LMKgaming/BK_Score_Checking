@@ -219,5 +219,176 @@ describe("calculateExactGpa", () => {
     expect(res.remainingCredits).toBe(123);
     // GPA still divides by all 11 graded credits: (0 + 12 + 12) / 11
     expect(res.gpa4Exact).toBeCloseTo(24 / 11, 4);
+    expect(res.excludedSurplusElectiveCourses).toEqual([]);
+    expect(res.excludedSurplusElectiveCredits).toBe(0);
+  });
+
+  it("caps overflowing elective blocks by selecting highest GPA4 subset meeting requiredCredits", () => {
+    const courses = [
+      // Base required course: 4 TC, B (3.0) -> 12.0 points
+      { maHocKy: "20241", maMonHoc: "REQ1", tenMonHoc: "Bắt buộc 1", soTinChi: 4, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+      // Elective block requires 6 TC, student passed 9 TC (3 courses x 3 TC)
+      { maHocKy: "20241", maMonHoc: "EL1", tenMonHoc: "Tự chọn 1", soTinChi: 3, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "EL2", tenMonHoc: "Tự chọn 2", soTinChi: 3, diemSo: 8.2, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "EL3", tenMonHoc: "Tự chọn 3", soTinChi: 3, diemSo: 6.0, diemChu: "C", diemDat: "1" },
+    ];
+    const ctdtBlocks = [
+      { id: "req", isRequired: true, requiredCredits: 4, courses: [{ maMonHoc: "REQ1" }] },
+      {
+        id: "elec",
+        isRequired: false,
+        requiredCredits: 6,
+        courses: [{ maMonHoc: "EL1" }, { maMonHoc: "EL2" }, { maMonHoc: "EL3" }],
+      },
+    ];
+
+    const res = calculateExactGpa(courses, { requiredCredits: 10 }, { ctdtBlocks });
+    // Picked EL1 (A=4.0) + EL2 (B+=3.5), excluded EL3 (C=2.0)
+    expect(res.gradedCredits).toBe(10);
+    expect(res.passedGradedCredits).toBe(10);
+    expect(res.totalGradePoints4).toBeCloseTo(12 + 12 + 10.5, 4);
+    expect(res.gpa4Exact).toBeCloseTo(34.5 / 10, 4);
+    expect(res.totalWeighted10).toBeCloseTo(4 * 7.5 + 3 * 9.0 + 3 * 8.2, 4);
+    expect(res.excludedSurplusElectiveCredits).toBe(3);
+    expect(res.excludedSurplusElectiveCourses.map((c) => c.maMonHoc)).toEqual(["EL3"]);
+  });
+
+  it("does not treat a course also in a required block as an exclusive elective", () => {
+    const courses = [
+      { maHocKy: "20241", maMonHoc: "SHARED", tenMonHoc: "Vừa bắt buộc vừa tự chọn", soTinChi: 3, diemSo: 6.0, diemChu: "C", diemDat: "1" },
+      { maHocKy: "20241", maMonHoc: "EL1", tenMonHoc: "Tự chọn 1", soTinChi: 3, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "EL2", tenMonHoc: "Tự chọn 2", soTinChi: 3, diemSo: 6.8, diemChu: "C+", diemDat: "1" },
+    ];
+    const ctdtBlocks = [
+      { id: "req", isRequired: true, requiredCredits: 3, courses: [{ maMonHoc: "SHARED" }] },
+      {
+        id: "elec",
+        isRequired: false,
+        requiredCredits: 3,
+        courses: [{ maMonHoc: "SHARED" }, { maMonHoc: "EL1" }, { maMonHoc: "EL2" }],
+      },
+    ];
+
+    const res = calculateExactGpa(courses, { requiredCredits: 6 }, { ctdtBlocks });
+    // Exclusive electives are EL1 (3 TC, A) and EL2 (3 TC, C+); SHARED is required so kept in base.
+    // {EL1} gives (6 + 12) / 6 = 3.0; {EL1, EL2} gives (6 + 12 + 7.5) / 9 = 2.8333 -> EL2 excluded.
+    expect(res.excludedSurplusElectiveCredits).toBe(3);
+    expect(res.excludedSurplusElectiveCourses.map((c) => c.maMonHoc)).toEqual(["EL2"]);
+    expect(res.gradedCredits).toBe(6);
+    expect(res.gpa4Exact).toBeCloseTo((3 * 2.0 + 3 * 4.0) / 6, 4);
+  });
+
+  it("keeps extra elective courses when they raise or tie cumulative GPA4 with higher subPoints10", () => {
+    const courses = [
+      // Base: 3 TC @ C (2.0) = 6.0; EL1 (3 TC, A=4.0) -> (6 + 12) / 6 = 3.0
+      // EL2 (3 TC, B=3.0) ties GPA4 at (6 + 12 + 9) / 9 = 3.0 with higher subPoints10 (49.5 > 27.0)
+      { maHocKy: "20241", maMonHoc: "REQ1", tenMonHoc: "Bắt buộc", soTinChi: 3, diemSo: 6.0, diemChu: "C", diemDat: "1" },
+      { maHocKy: "20241", maMonHoc: "EL1", tenMonHoc: "Tự chọn 1", soTinChi: 3, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "EL2", tenMonHoc: "Tự chọn 2", soTinChi: 3, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+    ];
+    const ctdtBlocks = [
+      { id: "req", isRequired: true, requiredCredits: 3, courses: [{ maMonHoc: "REQ1" }] },
+      {
+        id: "elec",
+        isRequired: false,
+        requiredCredits: 3,
+        courses: [{ maMonHoc: "EL1" }, { maMonHoc: "EL2" }],
+      },
+    ];
+
+    const res = calculateExactGpa(courses, { requiredCredits: 6 }, { ctdtBlocks });
+    expect(res.excludedSurplusElectiveCredits).toBe(0);
+    expect(res.excludedSurplusElectiveCourses).toEqual([]);
+    expect(res.gradedCredits).toBe(9);
+    expect(res.gpa4Exact).toBeCloseTo(3.0, 4);
+  });
+
+  it("handles multiple overflowing elective blocks sequentially against running base", () => {
+    const courses = [
+      { maHocKy: "20241", maMonHoc: "REQ1", tenMonHoc: "Bắt buộc", soTinChi: 3, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+      // Block 1 requires 3 TC: B1_A (A=4.0) picked, B1_C (C=2.0) excluded -> base becomes 6 TC, 21 pts (3.5)
+      { maHocKy: "20241", maMonHoc: "B1_A", tenMonHoc: "TC1-A", soTinChi: 3, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20241", maMonHoc: "B1_C", tenMonHoc: "TC1-C", soTinChi: 3, diemSo: 6.0, diemChu: "C", diemDat: "1" },
+      // Block 2 requires 3 TC: B2_A (A=4.0) picked, B2_B (B=3.0 < running base 3.5) excluded
+      { maHocKy: "20242", maMonHoc: "B2_A", tenMonHoc: "TC2-A", soTinChi: 3, diemSo: 9.2, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "B2_B", tenMonHoc: "TC2-B", soTinChi: 3, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+    ];
+    const ctdtBlocks = [
+      { id: "req", isRequired: true, requiredCredits: 3, courses: [{ maMonHoc: "REQ1" }] },
+      { id: "e1", isRequired: false, requiredCredits: 3, courses: [{ maMonHoc: "B1_A" }, { maMonHoc: "B1_C" }] },
+      { id: "e2", isRequired: false, requiredCredits: 3, courses: [{ maMonHoc: "B2_A" }, { maMonHoc: "B2_B" }] },
+    ];
+
+    const res = calculateExactGpa(courses, { requiredCredits: 9 }, { ctdtBlocks });
+    expect(res.excludedSurplusElectiveCredits).toBe(6);
+    expect(res.excludedSurplusElectiveCourses.map((c) => c.maMonHoc)).toEqual(["B1_C", "B2_B"]);
+    expect(res.gradedCredits).toBe(9);
+    expect(res.gpa4Exact).toBeCloseTo((9 + 12 + 12) / 9, 4);
+  });
+
+  it("marks graduation courses requiresMinC and fails D/D+ while passing C", () => {
+    const courses = [
+      { maHocKy: "20251", maMonHoc: "CS101", tenMonHoc: "Cơ sở", soTinChi: 4, diemSo: 4.5, diemChu: "D", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "CO4337", tenMonHoc: "Đồ án tốt nghiệp", soTinChi: 4, diemSo: 5.2, diemChu: "D+", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "CO4338", tenMonHoc: "Khóa luận tốt nghiệp", soTinChi: 6, diemSo: 5.5, diemChu: "C", diemDat: "1" },
+    ];
+    const ctdtBlocks = [
+      {
+        id: "grad",
+        name: "Tốt nghiệp",
+        isRequired: true,
+        courses: [{ maMonHoc: "CO4337" }],
+      },
+    ];
+
+    const res = calculateExactGpa(courses, { requiredCredits: 14 }, { ctdtBlocks });
+    const base = res.dedupedCourses.find((c) => c.maMonHoc === "CS101");
+    const gradDPlus = res.dedupedCourses.find((c) => c.maMonHoc === "CO4337");
+    const gradC = res.dedupedCourses.find((c) => c.maMonHoc === "CO4338");
+
+    expect(base.requiresMinC).toBe(false);
+    expect(gradDPlus.requiresMinC).toBe(true);
+    expect(gradC.requiresMinC).toBe(true);
+
+    // CS101 (4 TC, D) passes; CO4337 (4 TC, D+) fails; CO4338 (6 TC, C) passes
+    expect(res.gradedCredits).toBe(14);
+    expect(res.passedGradedCredits).toBe(10);
+    expect(res.failedCredits).toBe(4);
+    expect(res.earnedCredits).toBe(10);
+    expect(res.remainingCredits).toBe(4);
+    expect(res.gpa4Exact).toBeCloseTo((4 * 1.0 + 4 * 1.5 + 6 * 2.0) / 14, 4);
+  });
+
+  it("uses greedy fallback when an overflowing elective block has more than 20 courses", () => {
+    const courses = [
+      { maHocKy: "20241", maMonHoc: "REQ1", tenMonHoc: "Bắt buộc", soTinChi: 4, diemSo: 7.0, diemChu: "B", diemDat: "1" },
+    ];
+    const blockCourses = [];
+    for (let i = 1; i <= 22; i++) {
+      const code = `EL${String(i).padStart(2, "0")}`;
+      const isTop = i <= 2;
+      const isMid = i === 3;
+      courses.push({
+        maHocKy: "20242",
+        maMonHoc: code,
+        tenMonHoc: `Tự chọn ${i}`,
+        soTinChi: 3,
+        diemSo: isTop ? 9.0 : isMid ? 8.2 : 6.0,
+        diemChu: isTop ? "A" : isMid ? "B+" : "C",
+        diemDat: "1",
+      });
+      blockCourses.push({ maMonHoc: code });
+    }
+    const ctdtBlocks = [
+      { id: "req", isRequired: true, requiredCredits: 4, courses: [{ maMonHoc: "REQ1" }] },
+      { id: "elec", isRequired: false, requiredCredits: 6, courses: blockCourses },
+    ];
+
+    const res = calculateExactGpa(courses, { requiredCredits: 10 }, { ctdtBlocks });
+    // Greedy picks EL01 (A) + EL02 (A) = 6 TC, excludes the other 20 courses (60 TC)
+    expect(res.gradedCredits).toBe(10);
+    expect(res.excludedSurplusElectiveCredits).toBe(60);
+    expect(res.excludedSurplusElectiveCourses).toHaveLength(20);
+    expect(res.gpa4Exact).toBeCloseTo((4 * 3.0 + 3 * 4.0 + 3 * 4.0) / 10, 4);
   });
 });
