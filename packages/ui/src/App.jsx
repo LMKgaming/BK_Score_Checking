@@ -1,0 +1,337 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { MotionConfig } from "motion/react";
+import { calculateExactGpa, predictHonors } from "@bksc/core";
+import "@fontsource/be-vietnam-pro/400.css";
+import "@fontsource/be-vietnam-pro/500.css";
+import "@fontsource/be-vietnam-pro/600.css";
+import "@fontsource/be-vietnam-pro/700.css";
+import "@fontsource/jetbrains-mono/500.css";
+import "@fontsource/jetbrains-mono/600.css";
+import "@fontsource/jetbrains-mono/700.css";
+import "./styles/tokens.css";
+import { AnimatedPanel } from "./components/MotionPrimitives.jsx";
+import { LoginView } from "./components/LoginView.jsx";
+import { TabsNav } from "./components/TabsNav.jsx";
+import {
+  IconExpand,
+  IconLogout,
+  IconMoon,
+  IconRefresh,
+  IconSun,
+} from "./components/Icons.jsx";
+import { OverviewTab } from "./views/OverviewTab.jsx";
+import { SimulatorTab } from "./views/SimulatorTab.jsx";
+import { TranscriptTab } from "./views/TranscriptTab.jsx";
+
+const TABS = [
+  { id: "overview", label: "Tổng quan" },
+  { id: "simulator", label: "Thử tính điểm" },
+  { id: "transcript", label: "Bảng điểm" },
+];
+
+function getSystemScheme() {
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  return "light";
+}
+
+function readStoredScheme() {
+  try {
+    const val = localStorage.getItem("color-scheme");
+    return val === "light" || val === "dark" ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function applySchemeMeta(stored) {
+  const content = stored ?? "light dark";
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (meta) meta.setAttribute("content", content);
+  const root = document.documentElement;
+  if (stored) root.setAttribute("data-theme", stored);
+  else root.removeAttribute("data-theme");
+}
+
+export function App({ dataSource, variant = "web" }) {
+  const [bundle, setBundle] = useState(null);
+  const [initializing, setInitializing] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState("overview");
+
+  const [earlyGrades, setEarlyGrades] = useState([]);
+  const [loadedEarlySemester, setLoadedEarlySemester] = useState(null);
+  const [earlyLoading, setEarlyLoading] = useState(false);
+  const [earlyError, setEarlyError] = useState("");
+  const [mergeEarlyEnabled, setMergeEarlyEnabled] = useState(false);
+
+  const [storedScheme, setStoredScheme] = useState(() => readStoredScheme());
+  const [systemScheme, setSystemScheme] = useState(() => getSystemScheme());
+  const effectiveScheme = storedScheme ?? systemScheme;
+
+  useEffect(() => {
+    applySchemeMeta(storedScheme);
+  }, [storedScheme]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onStorage = (e) => {
+      if (e.key === "color-scheme") {
+        setStoredScheme(e.newValue === "light" || e.newValue === "dark" ? e.newValue : null);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+
+    let mq;
+    const onMediaChange = (e) => setSystemScheme(e.matches ? "dark" : "light");
+    if (typeof window.matchMedia === "function") {
+      mq = window.matchMedia("(prefers-color-scheme: dark)");
+      mq.addEventListener?.("change", onMediaChange);
+    }
+
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      mq?.removeEventListener?.("change", onMediaChange);
+    };
+  }, []);
+
+  const toggleScheme = () => {
+    const target = effectiveScheme === "dark" ? "light" : "dark";
+    const sys = getSystemScheme();
+    const nextStored = target === sys ? null : target;
+    setStoredScheme(nextStored);
+    try {
+      if (nextStored) localStorage.setItem("color-scheme", nextStored);
+      else localStorage.removeItem("color-scheme");
+    } catch {}
+  };
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const data = await dataSource.loadInitialData();
+        if (active && data) setBundle(data);
+      } catch (err) {
+        if (active) setError(err?.message || "Không thể tải dữ liệu từ MyBK.");
+      } finally {
+        if (active) setInitializing(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [dataSource]);
+
+  const handleAuthAction = async (actionFn) => {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await actionFn();
+      if (data) {
+        setBundle(data);
+      } else {
+        setError("Chưa tìm thấy phiên MyBK đang đăng nhập. Hãy mở MyBK trước rồi thử lại.");
+      }
+    } catch (err) {
+      setError(err?.message || "Không thể đăng nhập MyBK.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRefresh = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await dataSource.refresh();
+      if (data) setBundle(data);
+    } catch (err) {
+      setError(err?.message || "Không thể làm mới dữ liệu.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await dataSource.logout?.();
+    setBundle(null);
+    setEarlyGrades([]);
+    setLoadedEarlySemester(null);
+    setEarlyError("");
+    setMergeEarlyEnabled(false);
+    setActiveTab("overview");
+  };
+
+  const handleFetchEarly = async (semester) => {
+    setEarlyLoading(true);
+    setEarlyError("");
+    try {
+      const list = await dataSource.fetchEarlyGrades(semester);
+      setEarlyGrades(Array.isArray(list) ? list : []);
+      setLoadedEarlySemester(semester);
+      return true;
+    } catch (err) {
+      setEarlyError(err?.message || "Không thể tải điểm sớm.");
+      return false;
+    } finally {
+      setEarlyLoading(false);
+    }
+  };
+
+  const effectiveSummary = useMemo(() => {
+    if (!bundle) return null;
+    if (!mergeEarlyEnabled || earlyGrades.length === 0) return bundle.gpaSummary;
+    return calculateExactGpa(bundle.transcriptCourses, bundle.ctdtSummary, {
+      earlyGrades,
+      ctdtBlocks: bundle.ctdtBlocks,
+    });
+  }, [bundle, mergeEarlyEnabled, earlyGrades]);
+
+  const effectivePredictions = useMemo(() => {
+    if (!effectiveSummary) return [];
+    return predictHonors(effectiveSummary);
+  }, [effectiveSummary]);
+
+  const supportsMatchMedia =
+    typeof window !== "undefined" && typeof window.matchMedia === "function";
+
+  if (initializing) {
+    return (
+      <MotionConfig reducedMotion={supportsMatchMedia ? "user" : "always"}>
+        <main className="login-shell">
+          <p className="muted">Đang tải dữ liệu...</p>
+        </main>
+      </MotionConfig>
+    );
+  }
+
+  if (!bundle) {
+    return (
+      <MotionConfig reducedMotion={supportsMatchMedia ? "user" : "always"}>
+        <LoginView
+          dataSource={dataSource}
+          onAuthenticated={handleAuthAction}
+          loading={loading}
+          error={error}
+          effectiveScheme={effectiveScheme}
+          onToggleScheme={toggleScheme}
+        />
+      </MotionConfig>
+    );
+  }
+
+  return (
+    <MotionConfig reducedMotion={supportsMatchMedia ? "user" : "always"}>
+      <div className={`bk-shell bk-variant-${variant}`}>
+      <header className="bk-topbar">
+        <div className="bk-topbar-inner">
+          <div className="bk-masthead-row">
+            <div className="bk-brand">
+              <h1 className="truncate">{bundle.profile?.fullName || "BK Score"}</h1>
+              <div className="bk-meta truncate">
+                {bundle.profile?.mssv} · {bundle.profile?.classCode || "—"}
+                {bundle.profile?.programName ? ` · ${bundle.profile.programName}` : ""}
+              </div>
+            </div>
+
+            <div className="bk-header-actions">
+              {variant === "sidepanel" && dataSource.openFullDashboard && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="Mở toàn màn hình"
+                  aria-label="Mở toàn màn hình"
+                  onClick={() => dataSource.openFullDashboard()}
+                >
+                  <IconExpand size={16} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-btn"
+                title={effectiveScheme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
+                aria-label={effectiveScheme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
+                onClick={toggleScheme}
+              >
+                {effectiveScheme === "dark" ? <IconSun size={16} /> : <IconMoon size={16} />}
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Làm mới dữ liệu"
+                aria-label="Làm mới dữ liệu"
+                disabled={loading}
+                onClick={handleRefresh}
+              >
+                <IconRefresh size={16} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn icon-btn-danger"
+                title="Đăng xuất"
+                aria-label="Đăng xuất"
+                onClick={handleLogout}
+              >
+                <IconLogout size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div className="bk-nav-slot">
+            <TabsNav tabs={TABS} activeId={activeTab} onChange={setActiveTab} />
+          </div>
+        </div>
+      </header>
+
+      <main className="bk-main">
+        {error && (
+          <div className="notice notice-danger" role="alert">
+            {error}
+          </div>
+        )}
+
+        <AnimatedPanel active={activeTab === "overview"} id="panel-overview" labelledBy="tab-overview">
+          <OverviewTab
+            profile={bundle.profile}
+            summary={effectiveSummary}
+            predictions={effectivePredictions}
+            mergeEarlyEnabled={mergeEarlyEnabled}
+            scholarshipSemesters={bundle.scholarshipSemesters}
+          />
+        </AnimatedPanel>
+
+        <AnimatedPanel active={activeTab === "simulator"} id="panel-simulator" labelledBy="tab-simulator">
+          <SimulatorTab
+            key={bundle.profile?.mssv || "student"}
+            studentId={bundle.profile?.mssv || "anon"}
+            profile={bundle.profile}
+            baseSummary={effectiveSummary}
+            ctdtBlocks={bundle.ctdtBlocks}
+          />
+        </AnimatedPanel>
+
+        <AnimatedPanel active={activeTab === "transcript"} id="panel-transcript" labelledBy="tab-transcript">
+          <TranscriptTab
+            key={bundle.profile?.mssv || "student"}
+            transcriptCourses={bundle.transcriptCourses}
+            scholarshipSemesters={bundle.scholarshipSemesters}
+            ctdtBlocks={bundle.ctdtBlocks}
+            outsideCtdt={bundle.outsideCtdt}
+            defaultSemester={bundle.currentSemesterCode}
+            earlyGrades={earlyGrades}
+            loadedEarlySemester={loadedEarlySemester}
+            earlyLoading={earlyLoading}
+            earlyError={earlyError}
+            mergeEarlyEnabled={mergeEarlyEnabled}
+            onToggleMergeEarly={setMergeEarlyEnabled}
+            onFetchEarly={handleFetchEarly}
+          />
+        </AnimatedPanel>
+      </main>
+    </div>
+    </MotionConfig>
+  );
+}

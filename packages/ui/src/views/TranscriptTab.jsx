@@ -1,0 +1,548 @@
+import React, { useMemo, useState } from "react";
+import { motion } from "motion/react";
+import { parseSemesterNumeric } from "@bksc/core";
+import { EASE_OUT, SPRING_PILL } from "../components/MotionPrimitives.jsx";
+import { DataTable } from "../components/DataTable.jsx";
+import { GradeChip } from "../components/VisualWidgets.jsx";
+import { IconRefresh } from "../components/Icons.jsx";
+
+function formatScore10(score) {
+  if (score === null || score === undefined || score === "") return "—";
+  const num = Number(score);
+  if (!Number.isFinite(num) || num > 10 || num < 0) return "—";
+  return num.toFixed(1);
+}
+
+function formatLetter(letter) {
+  const code = String(letter || "").trim().toUpperCase();
+  if (code === "MT") return "Miễn";
+  if (code === "DT") return "Đạt";
+  if (!code || code === "--") return "Chưa học";
+  return code;
+}
+
+function toSem5(code) {
+  const raw = String(code || "").trim().toUpperCase();
+  if (/^\d{5}$/.test(raw)) return raw;
+  if (/^\d{3}$/.test(raw)) return `20${raw}`;
+  return "";
+}
+
+function toSem3(code) {
+  const raw = String(code || "").trim().toUpperCase();
+  if (/^20\d{3}$/.test(raw)) return raw.slice(2);
+  if (/^\d{3}$/.test(raw)) return raw;
+  return "";
+}
+
+function formatSemesterShort(code) {
+  const raw = String(code || "").trim().toUpperCase();
+  if (!raw) return "—";
+  if (raw === "BL") return "Bảo lưu";
+  if (/^\d{5}$/.test(raw)) {
+    const yy = Number(raw.slice(2, 4));
+    const hk = raw.slice(4);
+    return `HK${hk} ${String(yy).padStart(2, "0")}–${String(yy + 1).padStart(2, "0")}`;
+  }
+  return raw;
+}
+
+function formatSemesterOption(code) {
+  const raw = String(code || "").trim().toUpperCase();
+  if (raw === "BL") return "Bảo lưu / Miễn";
+  if (/^\d{5}$/.test(raw)) {
+    const year = Number(raw.slice(0, 4));
+    const hk = raw.slice(4);
+    return `HK${hk} ${year}–${year + 1}`;
+  }
+  return raw;
+}
+
+function formatComponentsText(components) {
+  if (!Array.isArray(components) || components.length === 0) return "";
+  return components
+    .map((c) => `${c.nameVi || c.nameEn || c.code} ${c.percentage}%: ${c.grade}`)
+    .join(" · ");
+}
+
+export function TranscriptTab({
+  transcriptCourses,
+  ctdtBlocks,
+  outsideCtdt,
+  defaultSemester,
+  earlyGrades = [],
+  loadedEarlySemester = null,
+  earlyLoading = false,
+  earlyError = "",
+  mergeEarlyEnabled = false,
+  onToggleMergeEarly,
+  onFetchEarly,
+}) {
+  const [subView, setSubView] = useState("transcript");
+  const [semFilter, setSemFilter] = useState("ALL");
+  const [courseSearch, setCourseSearch] = useState("");
+  const [blockFilter, setBlockFilter] = useState("ALL");
+  const [selectedBlockId, setSelectedBlockId] = useState(null);
+
+  const defaultSem5 = toSem5(defaultSemester || "261");
+
+  const semesters = useMemo(() => {
+    const set = new Set();
+    if (defaultSem5) set.add(defaultSem5);
+    for (const c of transcriptCourses || []) {
+      if (c.maHocKy) set.add(c.maHocKy);
+    }
+    return [...set].sort((a, b) => parseSemesterNumeric(b) - parseSemesterNumeric(a));
+  }, [transcriptCourses, defaultSem5]);
+
+  const targetSem3 = useMemo(() => {
+    if (semFilter !== "ALL" && semFilter !== "BL") {
+      return toSem3(semFilter) || toSem3(defaultSemester) || "261";
+    }
+    return toSem3(defaultSemester) || "261";
+  }, [semFilter, defaultSemester]);
+
+  const targetSemLabel = useMemo(
+    () => formatSemesterOption(toSem5(targetSem3)),
+    [targetSem3]
+  );
+
+  const hasGradedEarly = useMemo(
+    () => Array.isArray(earlyGrades) && earlyGrades.some((eg) => eg.totalGrade !== null),
+    [earlyGrades]
+  );
+
+  const mergedCourses = useMemo(() => {
+    const official = Array.isArray(transcriptCourses) ? transcriptCourses : [];
+    const earlyList = Array.isArray(earlyGrades) ? earlyGrades : [];
+
+    const earlyByKey = new Map();
+    for (const eg of earlyList) {
+      const code = String(eg?.maMonHoc || "").trim().toUpperCase();
+      const sem5 = toSem5(eg?.maHocKy || loadedEarlySemester);
+      if (code && sem5) earlyByKey.set(`${sem5}_${code}`, eg);
+    }
+
+    const officialKeys = new Set();
+    const enriched = official.map((c) => {
+      const code = String(c?.maMonHoc || "").trim().toUpperCase();
+      const key = `${c.maHocKy}_${code}`;
+      officialKeys.add(key);
+      const match = earlyByKey.get(key);
+      return match?.components?.length ? { ...c, components: match.components } : c;
+    });
+
+    const extras = [];
+    for (const eg of earlyList) {
+      const code = String(eg?.maMonHoc || "").trim().toUpperCase();
+      const sem5 = toSem5(eg?.maHocKy || loadedEarlySemester);
+      const key = `${sem5}_${code}`;
+      if (!code || !sem5 || officialKeys.has(key)) continue;
+      extras.push({
+        maHocKy: sem5,
+        maMonHoc: code,
+        tenMonHoc: eg.tenMonHoc || code,
+        soTinChi: eg.soTinChi,
+        diemSo: eg.totalGrade,
+        diemChu: eg.diemChu || "--",
+        isEarlyRow: true,
+        components: eg.components || [],
+      });
+    }
+
+    return [...extras, ...enriched];
+  }, [transcriptCourses, earlyGrades, loadedEarlySemester]);
+
+  const filteredCourses = useMemo(() => {
+    const q = courseSearch.trim().toLowerCase();
+    return mergedCourses
+      .filter((c) => {
+        if (semFilter !== "ALL" && c.maHocKy !== semFilter) return false;
+        if (!q) return true;
+        return (
+          String(c.maMonHoc || "").toLowerCase().includes(q) ||
+          String(c.tenMonHoc || "").toLowerCase().includes(q)
+        );
+      })
+      .map((c, idx) => ({ c, idx, semNum: parseSemesterNumeric(c.maHocKy) }))
+      .sort((a, b) => {
+        if (a.semNum !== b.semNum) return b.semNum - a.semNum;
+        if (Boolean(a.c.isEarlyRow) !== Boolean(b.c.isEarlyRow)) {
+          return a.c.isEarlyRow ? -1 : 1;
+        }
+        return a.idx - b.idx;
+      })
+      .map((x) => x.c);
+  }, [mergedCourses, semFilter, courseSearch]);
+
+  const filteredBlocks = useMemo(() => {
+    const list = Array.isArray(ctdtBlocks) ? ctdtBlocks : [];
+    if (blockFilter === "INCOMPLETE") return list.filter((b) => !b.completed);
+    if (blockFilter === "COMPLETED") return list.filter((b) => b.completed);
+    return list;
+  }, [ctdtBlocks, blockFilter]);
+
+  const totalBlockCount = Array.isArray(ctdtBlocks) ? ctdtBlocks.length : 0;
+  const completedBlockCount = Array.isArray(ctdtBlocks)
+    ? ctdtBlocks.filter((b) => b.completed).length
+    : 0;
+
+  const activeBlock = useMemo(() => {
+    if (filteredBlocks.length === 0) return null;
+    return (
+      filteredBlocks.find((b) => String(b.id) === String(selectedBlockId)) ||
+      filteredBlocks[0]
+    );
+  }, [filteredBlocks, selectedBlockId]);
+
+  const handleLoadEarly = async () => {
+    if (!onFetchEarly) return;
+    await onFetchEarly(targetSem3);
+  };
+
+  const courseColumns = [
+    { key: "code", label: "Mã môn", render: (c) => <strong className="mono">{c.maMonHoc}</strong> },
+    {
+      key: "name",
+      label: "Tên môn",
+      render: (c) => {
+        const compText = formatComponentsText(c.components);
+        return (
+          <div className="course-cell">
+            <div className="row" style={{ gap: "0.4rem" }}>
+              <span>{c.tenMonHoc}</span>
+              {c.isEarlyRow && <span className="pill pill-info">Mới</span>}
+            </div>
+            {compText && <div className="early-components muted tabular">{compText}</div>}
+          </div>
+        );
+      },
+    },
+    {
+      key: "hk",
+      label: "Học kỳ",
+      render: (c) => (
+        <span className="nowrap tabular" title={c.maHocKy}>
+          {formatSemesterShort(c.maHocKy)}
+        </span>
+      ),
+    },
+    { key: "tc", label: "TC", render: (c) => <span className="mono">{c.soTinChi}</span> },
+    { key: "score", label: "Hệ 10", render: (c) => <span className="mono">{formatScore10(c.diemSo)}</span> },
+    {
+      key: "letter",
+      label: "Điểm chữ",
+      render: (c) =>
+        c.isEarlyRow && c.diemSo === null ? (
+          <span className="muted nowrap">Chưa có điểm</span>
+        ) : (
+          <GradeChip letter={c.diemChu} label={formatLetter(c.diemChu)} />
+        ),
+    },
+  ];
+
+  const blockCourseColumns = [
+    { key: "code", label: "Mã môn", render: (c) => <strong className="mono">{c.maMonHoc}</strong> },
+    { key: "name", label: "Tên môn", render: (c) => c.tenMonHoc },
+    { key: "tc", label: "TC", render: (c) => <span className="mono">{c.soTinChi}</span> },
+    { key: "score", label: "Hệ 10", render: (c) => <span className="mono">{formatScore10(c.diemSo)}</span> },
+    {
+      key: "letter",
+      label: "Điểm chữ",
+      render: (c) => <GradeChip letter={c.diemChu} label={formatLetter(c.diemChu)} />,
+    },
+  ];
+
+  const segOptions = [
+    { id: "transcript", label: "Theo học kỳ" },
+    { id: "ctdt", label: "Chương trình học" },
+    { id: "outside", label: "Ngoài khung", count: outsideCtdt?.length || 0 },
+  ];
+
+  return (
+    <div className="stack">
+      <div>
+        <div className="segmented" role="group" aria-label="Chế độ xem bảng điểm">
+          {segOptions.map((opt) => {
+            const pressed = subView === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                className="seg-btn"
+                aria-pressed={pressed}
+                onClick={() => setSubView(opt.id)}
+              >
+                {pressed && (
+                  <motion.span
+                    layoutId="bk-transcript-seg-pill"
+                    className="seg-pill-bg"
+                    transition={SPRING_PILL}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="seg-label">
+                  {opt.label}
+                  {typeof opt.count === "number" && (
+                    <span className="seg-count mono">{opt.count}</span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {subView === "transcript" && (
+        <section className="panel stack">
+          <div className="row-between">
+            <h2 style={{ margin: 0, fontSize: "1rem" }}>
+              Chi tiết điểm · {filteredCourses.length} môn
+            </h2>
+            <div className="row" style={{ gap: "0.45rem" }}>
+              <input
+                className="input input-sm"
+                style={{ inlineSize: "190px" }}
+                type="search"
+                aria-label="Tìm môn trong bảng điểm"
+                placeholder="Tìm mã hoặc tên môn"
+                value={courseSearch}
+                onChange={(e) => setCourseSearch(e.target.value)}
+              />
+              <select
+                className="bk-select bk-select-sm"
+                style={{ inlineSize: "auto", minInlineSize: "168px" }}
+                aria-label="Lọc theo học kỳ"
+                value={semFilter}
+                onChange={(e) => setSemFilter(e.target.value)}
+              >
+                <option value="ALL">Tất cả học kỳ</option>
+                {semesters.map((s) => (
+                  <option key={s} value={s}>
+                    {formatSemesterOption(s)}
+                  </option>
+                ))}
+              </select>
+              {onFetchEarly && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={earlyLoading}
+                  title={`Tải điểm thành phần và tổng kết mới cho ${targetSemLabel}`}
+                  onClick={handleLoadEarly}
+                >
+                  <IconRefresh size={14} />
+                  {earlyLoading ? "Đang tải..." : "Tải điểm mới"}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {earlyError && (
+            <div className="notice notice-danger" role="alert">
+              {earlyError}
+            </div>
+          )}
+
+          {loadedEarlySemester !== null && (
+            <div className="early-inline-bar">
+              <span className="muted tabular">
+                {earlyGrades.length > 0
+                  ? `Đã tải ${earlyGrades.length} môn kỳ ${formatSemesterOption(toSem5(loadedEarlySemester))}`
+                  : `Chưa có điểm mới cho ${formatSemesterOption(toSem5(loadedEarlySemester))}`}
+              </span>
+              {hasGradedEarly && onToggleMergeEarly && (
+                <label className="row" style={{ gap: "0.4rem", cursor: "pointer", fontSize: "0.82rem" }}>
+                  <input
+                    type="checkbox"
+                    checked={mergeEarlyEnabled}
+                    onChange={(e) => onToggleMergeEarly(e.target.checked)}
+                  />
+                  <span>Tính kèm GPA dự kiến</span>
+                </label>
+              )}
+            </div>
+          )}
+
+          <DataTable
+            caption="Bảng điểm theo học kỳ"
+            columns={courseColumns}
+            rows={filteredCourses}
+            getRowKey={(c, idx) => `${c.maHocKy}_${c.maMonHoc}_${idx}`}
+          />
+        </section>
+      )}
+
+      {subView === "ctdt" && (
+        <section className="panel stack">
+          <div className="row-between">
+            <div>
+              <h2 style={{ margin: 0, fontSize: "1rem" }}>Tiến độ chương trình học</h2>
+              {totalBlockCount > 0 && (
+                <p className="section-sub" style={{ marginTop: "0.15rem" }}>
+                  Hoàn thành {completedBlockCount}/{totalBlockCount} khối kiến thức
+                </p>
+              )}
+            </div>
+            <select
+              className="bk-select bk-select-sm"
+              style={{ inlineSize: "auto", minInlineSize: "172px" }}
+              aria-label="Lọc khối kiến thức"
+              value={blockFilter}
+              onChange={(e) => setBlockFilter(e.target.value)}
+            >
+              <option value="ALL">Tất cả khối</option>
+              <option value="INCOMPLETE">Chưa hoàn thành</option>
+              <option value="COMPLETED">Đã hoàn thành</option>
+            </select>
+          </div>
+
+          {filteredBlocks.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>
+              Không có khối kiến thức phù hợp.
+            </p>
+          ) : (
+            <div className="ctdt-layout">
+              <div className="ctdt-sidebar">
+                <div className="ctdt-block-list" role="group" aria-label="Danh sách khối kiến thức">
+                  {filteredBlocks.map((b) => {
+                    const earned = Number(b.earnedCredits) || 0;
+                    const required = Number(b.requiredCredits) || 0;
+                    const missing = Math.max(0, required - earned);
+                    const pct = required > 0 ? Math.min(100, Math.round((earned / required) * 100)) : 0;
+                    const isSelected = activeBlock && String(activeBlock.id) === String(b.id);
+
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        className="ctdt-block-btn"
+                        aria-pressed={Boolean(isSelected)}
+                        onClick={() => setSelectedBlockId(b.id)}
+                      >
+                        <div className="ctdt-block-top">
+                          <strong className="ctdt-block-name">{b.name}</strong>
+                          <span className="ctdt-block-tc mono nowrap">
+                            {earned}/{required} TC
+                          </span>
+                        </div>
+                        <div className="ctdt-mini-bar" aria-hidden="true">
+                          <span
+                            className={`ctdt-mini-fill ${b.completed ? "bg-success" : "bg-accent"}`}
+                            style={{ inlineSize: `${pct}%` }}
+                          />
+                        </div>
+                        <div className="ctdt-block-meta">
+                          {b.completed ? (
+                            <span className="status-inline status-success">
+                              <span className="status-dot" aria-hidden="true" />
+                              Hoàn thành
+                            </span>
+                          ) : (
+                            <span className="status-inline status-warn">
+                              <span className="status-dot" aria-hidden="true" />
+                              Thiếu {missing} TC
+                            </span>
+                          )}
+                          <span className="muted mono">{pct}%</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {activeBlock && (() => {
+                const earned = Number(activeBlock.earnedCredits) || 0;
+                const required = Number(activeBlock.requiredCredits) || 0;
+                const missing = Math.max(0, required - earned);
+                const pct = required > 0 ? Math.min(100, Math.round((earned / required) * 100)) : 0;
+
+                return (
+                  <div className="ctdt-detail-panel">
+                    <motion.div
+                      key={activeBlock.id}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.16, ease: EASE_OUT }}
+                      className="ctdt-detail-motion"
+                    >
+                      <div className="ctdt-detail-head">
+                        <div className="row-between" style={{ gap: "0.5rem" }}>
+                          <div className="row" style={{ gap: "0.5rem" }}>
+                            <h3 className="ctdt-detail-title">{activeBlock.name}</h3>
+                            {activeBlock.groupType && (
+                              <span className="count-pill">{activeBlock.groupType}</span>
+                            )}
+                          </div>
+                          <div className="row" style={{ gap: "0.65rem" }}>
+                            <strong className="mono nowrap">
+                              {earned}/{required} TC
+                            </strong>
+                            {activeBlock.completed ? (
+                              <span className="status-inline status-success">
+                                <span className="status-dot" aria-hidden="true" />
+                                Hoàn thành
+                              </span>
+                            ) : (
+                              <span className="status-inline status-warn">
+                                <span className="status-dot" aria-hidden="true" />
+                                Thiếu {missing} TC
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="ctdt-mini-bar ctdt-detail-bar" aria-hidden="true">
+                          <span
+                            className={`ctdt-mini-fill ${activeBlock.completed ? "bg-success" : "bg-accent"}`}
+                            style={{ inlineSize: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <DataTable
+                        caption={`Môn học trong khối ${activeBlock.name}`}
+                        columns={blockCourseColumns}
+                        rows={activeBlock.courses || []}
+                        getRowKey={(c, idx) => `${activeBlock.id}_${c.maMonHoc}_${idx}`}
+                        emptyText="Khối này chưa có danh sách môn chi tiết."
+                      />
+                    </motion.div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+        </section>
+      )}
+
+      {subView === "outside" && (
+        <section className="panel">
+          <div className="section-head">
+            <h2>Môn ngoài khung</h2>
+            <p className="section-sub">
+              Các môn có tín chỉ và điểm số trong bảng điểm vẫn được tính vào GPA.
+            </p>
+          </div>
+          <DataTable
+            caption="Môn học ngoài chương trình"
+            columns={[
+              { key: "code", label: "Mã môn", render: (c) => <strong className="mono">{c.maMonHoc}</strong> },
+              { key: "name", label: "Tên môn", render: (c) => c.tenMonHoc },
+              { key: "tc", label: "TC", render: (c) => <span className="mono">{c.soTinChi}</span> },
+              { key: "score", label: "Hệ 10", render: (c) => <span className="mono">{formatScore10(c.diemSo)}</span> },
+              {
+                key: "letter",
+                label: "Điểm chữ",
+                render: (c) => <GradeChip letter={c.diemChu} label={formatLetter(c.diemChu)} />,
+              },
+            ]}
+            rows={outsideCtdt || []}
+            getRowKey={(c) => c.maMonHoc}
+            emptyText="Không có môn ngoài khung."
+          />
+        </section>
+      )}
+    </div>
+  );
+}
