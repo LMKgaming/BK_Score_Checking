@@ -329,6 +329,7 @@ export function App({ dataSource, variant = "web" }) {
           <TranscriptTab
             key={bundle.profile?.mssv || "student"}
             transcriptCourses={bundle.transcriptCourses}
+            dedupedCourses={effectiveSummary?.dedupedCourses}
             scholarshipSemesters={bundle.scholarshipSemesters}
             ctdtBlocks={bundle.ctdtBlocks}
             outsideCtdt={bundle.outsideCtdt}
