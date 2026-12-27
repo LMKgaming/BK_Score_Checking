@@ -1,2 +1,8 @@
 *.zip
-/node_modules
+node_modules/
+dist/
+coverage/
+.env
+.env.local
+.vercel
+apps/extension/public/icons/*.png

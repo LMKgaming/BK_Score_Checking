@@ -1,0 +1,17 @@
+{
+  "name": "@bksc/api",
+  "version": "1.0.0",
+  "description": "Stateless Express 5 HTTP proxy for BK Score & GPA Planner Web App",
+  "type": "module",
+  "main": "./src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "@bksc/core": "1.0.0",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0"
+  }
+}

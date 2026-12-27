@@ -1,19 +1,38 @@
 {
   "name": "bkpointlisting",
-  "version": "1.0.0",
-  "description": "",
+  "version": "2.0.0",
+  "description": "BK Score & GPA Planner — CLI, Web App, and Chrome/Edge MV3 Extension for HCMUT students",
   "main": "index.js",
   "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "start": "node index.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "vitest run",
+    "dev:api": "npm run dev -w apps/api",
+    "dev:web": "npm run dev -w apps/web",
+    "build:web": "npm run build -w apps/web",
+    "build:extension": "npm run build -w apps/extension",
+    "zip:extension": "npm run zip -w apps/extension",
+    "build": "npm run build:web && npm run build:extension && npm run zip:extension"
+  },
+  "engines": {
+    "node": ">=22.0.0"
   },
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "axios": "^1.13.2",
+    "@bksc/core": "1.0.0",
     "chalk": "^5.6.2",
-    "prompts": "^2.4.2",
-    "puppeteer": "^24.34.0"
+    "prompts": "^2.4.2"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^26.0.0",
+    "vitest": "^3.0.7"
   }
 }

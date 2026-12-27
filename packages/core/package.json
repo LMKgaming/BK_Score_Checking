@@ -1,0 +1,8 @@
+{
+  "name": "@bksc/core",
+  "version": "1.0.0",
+  "description": "Shared pure ESM GPA calculation, honors prediction, CAS auth, and MyBK API client",
+  "type": "module",
+  "exports": "./src/index.js",
+  "main": "./src/index.js"
+}

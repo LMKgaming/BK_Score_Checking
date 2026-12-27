@@ -1,0 +1,21 @@
+{
+  "name": "@bksc/extension",
+  "version": "1.0.0",
+  "description": "Chrome/Edge Manifest V3 Extension for BK Score & GPA Planner",
+  "type": "module",
+  "scripts": {
+    "icons": "node scripts/generate-icons.mjs",
+    "build": "node scripts/generate-icons.mjs && vite build",
+    "zip": "node scripts/zip-extension.mjs"
+  },
+  "dependencies": {
+    "@bksc/core": "1.0.0",
+    "@bksc/ui": "1.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.2.0"
+  }
+}

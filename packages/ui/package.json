@@ -1,0 +1,19 @@
+{
+  "name": "@bksc/ui",
+  "version": "1.0.0",
+  "description": "Shared React UI components for BK Score & GPA Planner",
+  "type": "module",
+  "exports": "./src/index.js",
+  "main": "./src/index.js",
+  "dependencies": {
+    "@bksc/core": "1.0.0",
+    "@fontsource/be-vietnam-pro": "^5.2.5",
+    "@fontsource/jetbrains-mono": "^5.2.5",
+    "lucide-react": "^1.96.0",
+    "motion": "^15.0.3"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

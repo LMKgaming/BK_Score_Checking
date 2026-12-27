@@ -1,0 +1,327 @@
+import {
+  LATEST_ATTEMPT_POLICY_SEMESTER,
+  LETTER_TO_GPA4,
+  RETAKE_DEMOTION_RATIO,
+  score10ToLetter,
+} from "./constants.js";
+
+function roundTo(value, decimals) {
+  const factor = 10 ** decimals;
+  return Math.round((value + Number.EPSILON) * factor) / factor;
+}
+
+export function parseSotctl(sotctl) {
+  if (typeof sotctl !== "string") return { earned: null, required: 0 };
+  const parts = sotctl.split("/").map((p) => Number.parseInt(p.trim(), 10));
+  if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+    return { earned: parts[0], required: parts[1] };
+  }
+  if (parts.length === 1 && Number.isFinite(parts[0])) {
+    return { earned: parts[0], required: parts[0] };
+  }
+  return { earned: null, required: 0 };
+}
+
+export function isGpaEligibleCourse(row) {
+  if (!row || typeof row !== "object") return false;
+  const credits = Number(row.soTinChi);
+  if (!Number.isFinite(credits) || credits <= 0) return false;
+  const letter = String(row.diemChu || "").trim().toUpperCase();
+  if (!(letter in LETTER_TO_GPA4)) return false;
+  const score = Number(row.diemSo);
+  if (!Number.isFinite(score) || score < 0 || score > 10) return false;
+  return true;
+}
+
+function isExemptRow(row) {
+  if (!row || typeof row !== "object") return false;
+  const credits = Number(row.soTinChi);
+  if (!Number.isFinite(credits) || credits <= 0) return false;
+  const letter = String(row.diemChu || "").trim().toUpperCase();
+  const sem = String(row.maHocKy || "").trim().toUpperCase();
+  return (letter === "MT" || sem === "BL") && String(row.diemDat) === "1";
+}
+
+export function parseSemesterNumeric(maHocKy) {
+  const s = String(maHocKy || "").trim().toUpperCase();
+  if (!s || s === "BL") return 0;
+  if (s === "EARLY") return 99999;
+  if (/^\d{5}$/.test(s)) return Number(s);
+  if (/^\d{3}$/.test(s)) return 20000 + Number(s);
+  return 0;
+}
+
+function compareAttempts(a, b) {
+  const scoreDiff = Number(a.diemSo) - Number(b.diemSo);
+  if (Math.abs(scoreDiff) > 1e-9) return scoreDiff;
+  const gpaDiff = (LETTER_TO_GPA4[a.diemChu] ?? 0) - (LETTER_TO_GPA4[b.diemChu] ?? 0);
+  if (Math.abs(gpaDiff) > 1e-9) return gpaDiff;
+  return String(a.maHocKy || "").localeCompare(String(b.maHocKy || ""));
+}
+
+function isFailedAttempt(row) {
+  if (!row || typeof row !== "object") return false;
+  const letter = String(row.diemChu || "").trim().toUpperCase();
+  const score = Number(row.diemSo);
+  return letter === "F" || (Number.isFinite(score) && score < 4.0) || String(row.diemDat) === "0";
+}
+
+function buildElectiveOnlyCodes(ctdtBlocks) {
+  const requiredCodes = new Set();
+  const electiveCodes = new Set();
+  for (const block of Array.isArray(ctdtBlocks) ? ctdtBlocks : []) {
+    const target = block?.isRequired ? requiredCodes : electiveCodes;
+    for (const c of Array.isArray(block?.courses) ? block.courses : []) {
+      const code = String(c?.maMonHoc || "").trim().toUpperCase();
+      if (code) target.add(code);
+    }
+  }
+  const onlyElective = new Set();
+  for (const code of electiveCodes) {
+    if (!requiredCodes.has(code)) onlyElective.add(code);
+  }
+  return onlyElective;
+}
+
+export function deduplicateCourses(rows, { electiveOnlyCodes } = {}) {
+  const grouped = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!isGpaEligibleCourse(row)) continue;
+    const code = String(row.maMonHoc || "").trim().toUpperCase();
+    if (!code) continue;
+    const normalized = {
+      ...row,
+      maMonHoc: code,
+      soTinChi: Number(row.soTinChi),
+      diemSo: Number(row.diemSo),
+      diemChu: String(row.diemChu).trim().toUpperCase(),
+    };
+    if (!grouped.has(code)) {
+      grouped.set(code, []);
+    }
+    grouped.get(code).push(normalized);
+  }
+
+  const deduped = [];
+  let retakeCredits = 0;
+  let improvementCredits = 0;
+  let failedElectiveCredits = 0;
+
+  for (const [code, attempts] of grouped.entries()) {
+    const ordered = attempts
+      .map((item, idx) => ({ item, idx, semNum: parseSemesterNumeric(item.maHocKy) }))
+      .sort((a, b) => (a.semNum !== b.semNum ? a.semNum - b.semNum : a.idx - b.idx))
+      .map((x) => x.item);
+    const latest = ordered[ordered.length - 1];
+    const usesLatestPolicy =
+      ordered.length > 1 &&
+      parseSemesterNumeric(latest.maHocKy) >= LATEST_ATTEMPT_POLICY_SEMESTER;
+
+    let best = ordered[0];
+    if (usesLatestPolicy) {
+      best = latest;
+    } else {
+      for (let i = 1; i < ordered.length; i++) {
+        if (compareAttempts(ordered[i], best) > 0) {
+          best = ordered[i];
+        }
+      }
+    }
+    const gpa4 = LETTER_TO_GPA4[best.diemChu];
+    const hasFailedAttempt = ordered.some(isFailedAttempt);
+    // HCMUT rule: passed course re-taken for higher grade is học cải thiện (NOT counted in 5%).
+    // Failed mandatory/unknown course, or failed elective retaken with same code, counts as học lại.
+    const isImprovement = ordered.length > 1 && !hasFailedAttempt;
+    const isDroppedFailedElective =
+      hasFailedAttempt &&
+      ordered.length === 1 &&
+      Boolean(electiveOnlyCodes?.has(code));
+    const isRetake = hasFailedAttempt && !isDroppedFailedElective;
+
+    if (isRetake) {
+      retakeCredits += best.soTinChi;
+    } else if (isImprovement) {
+      improvementCredits += best.soTinChi;
+    } else if (isDroppedFailedElective) {
+      failedElectiveCredits += best.soTinChi;
+    }
+
+    deduped.push({
+      ...best,
+      gpa4,
+      attempts: ordered.length,
+      hasFailedAttempt,
+      isImprovement,
+      isRetake,
+      policyApplied: usesLatestPolicy ? "latest_attempt_436" : "highest_attempt_legacy",
+    });
+  }
+
+  return { deduped, retakeCredits, improvementCredits, failedElectiveCredits };
+}
+
+export function normalizeEarlyGrades(rawSubjects, semesterCode = "") {
+  if (!Array.isArray(rawSubjects)) return [];
+  const sem = String(semesterCode || "").trim();
+
+  return rawSubjects.map((item) => {
+    const sub = item?.subject || {};
+    const code = String(sub.code || "").trim().toUpperCase();
+    const credits = Number(sub.numOfCredits) || 0;
+    const details = Array.isArray(item?.studentSubjectGradeDetails)
+      ? item.studentSubjectGradeDetails
+      : [];
+
+    let rawTotal = null;
+    const components = [];
+
+    for (const g of details) {
+      const dict = g?.gradeColumnDictionary || {};
+      const colCode = String(dict.code || "");
+      const parsedGrade = Number.parseFloat(g?.grade);
+      const gradeValue = Number.isFinite(parsedGrade) ? parsedGrade : null;
+
+      if (colCode === "tkethp" || colCode === "tket") {
+        if (colCode === "tkethp" && gradeValue !== null) {
+          rawTotal = gradeValue;
+        } else if (rawTotal === null && gradeValue !== null) {
+          rawTotal = gradeValue;
+        }
+      } else {
+        components.push({
+          code: colCode,
+          nameEn: dict.nameEn || colCode,
+          nameVi: dict.nameVi || "",
+          percentage: Number(g?.percentage) || 0,
+          grade: g?.grade ?? "N/A",
+          gradeValue,
+        });
+      }
+    }
+
+    const totalGrade =
+      rawTotal !== null && rawTotal >= 0 && rawTotal <= 10 ? rawTotal : null;
+    const letter = totalGrade !== null ? score10ToLetter(totalGrade) : null;
+
+    return {
+      maMonHoc: code,
+      tenMonHoc: sub.nameVi || sub.nameEn || code,
+      tenMonHocEn: sub.nameEn || "",
+      soTinChi: credits,
+      maHocKy: sem ? (sem.length === 3 ? `20${sem}` : sem) : "EARLY",
+      totalGrade,
+      diemChu: letter,
+      gpa4: letter ? LETTER_TO_GPA4[letter] : null,
+      components,
+    };
+  });
+}
+
+export function calculateExactGpa(
+  transcriptCourses,
+  ctdtSummary = {},
+  { earlyGrades = [], ctdtBlocks = [] } = {}
+) {
+  const existingCodes = new Set();
+  const baseRows = Array.isArray(transcriptCourses) ? transcriptCourses : [];
+
+  for (const row of baseRows) {
+    const code = String(row?.maMonHoc || "").trim().toUpperCase();
+    if (code) existingCodes.add(code);
+  }
+
+  let mergedEarlyCount = 0;
+  let mergedEarlyCredits = 0;
+  const earlyRowsToMerge = [];
+
+  for (const eg of Array.isArray(earlyGrades) ? earlyGrades : []) {
+    const code = String(eg?.maMonHoc || "").trim().toUpperCase();
+    if (!code || existingCodes.has(code)) continue;
+    const score = eg?.totalGrade;
+    const credits = Number(eg?.soTinChi) || 0;
+    if (credits <= 0 || typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 10) {
+      continue;
+    }
+    const letter = eg?.diemChu && eg.diemChu in LETTER_TO_GPA4 ? eg.diemChu : score10ToLetter(score);
+    earlyRowsToMerge.push({
+      maHocKy: eg.maHocKy || "EARLY",
+      maMonHoc: code,
+      tenMonHoc: eg.tenMonHoc || code,
+      soTinChi: credits,
+      diemSo: score,
+      diemChu: letter,
+      diemDat: letter === "F" ? "0" : "1",
+      isEarlyGrade: true,
+    });
+    existingCodes.add(code);
+    mergedEarlyCount += 1;
+    mergedEarlyCredits += credits;
+  }
+
+  const combinedRows = earlyRowsToMerge.length > 0 ? [...baseRows, ...earlyRowsToMerge] : baseRows;
+  const electiveOnlyCodes = buildElectiveOnlyCodes(ctdtBlocks);
+  const { deduped, retakeCredits, improvementCredits, failedElectiveCredits } = deduplicateCourses(
+    combinedRows,
+    { electiveOnlyCodes }
+  );
+
+  const exemptSeen = new Set();
+  let exemptCredits = 0;
+  for (const row of baseRows) {
+    if (!isExemptRow(row)) continue;
+    const code = String(row.maMonHoc || "").trim().toUpperCase();
+    if (!code || exemptSeen.has(code)) continue;
+    exemptSeen.add(code);
+    exemptCredits += Number(row.soTinChi);
+  }
+
+  let gradedCredits = 0;
+  let passedGradedCredits = 0;
+  let totalGradePoints4 = 0;
+  let totalWeighted10 = 0;
+
+  for (const c of deduped) {
+    gradedCredits += c.soTinChi;
+    if (c.diemChu !== "F" && c.gpa4 > 0) {
+      passedGradedCredits += c.soTinChi;
+    }
+    totalGradePoints4 += c.gpa4 * c.soTinChi;
+    totalWeighted10 += c.diemSo * c.soTinChi;
+  }
+
+  const failedCredits = gradedCredits - passedGradedCredits;
+  const gpa4Exact = gradedCredits > 0 ? totalGradePoints4 / gradedCredits : 0;
+  const gpa10Exact = gradedCredits > 0 ? totalWeighted10 / gradedCredits : 0;
+
+  const { required: parsedRequired } = parseSotctl(ctdtSummary?.sotctl);
+  const earnedCredits = passedGradedCredits + exemptCredits;
+  const requiredCredits =
+    parsedRequired > 0 ? parsedRequired : Number(ctdtSummary?.requiredCredits) || earnedCredits;
+  const remainingCredits = Math.max(0, requiredCredits - earnedCredits);
+  const retakeRatio = requiredCredits > 0 ? retakeCredits / requiredCredits : 0;
+
+  return {
+    gpa4Exact: roundTo(gpa4Exact, 4),
+    gpa4Round2: roundTo(gpa4Exact, 2),
+    gpa4Round1: roundTo(gpa4Exact, 1),
+    gpa10Exact: roundTo(gpa10Exact, 4),
+    gpa10Round2: roundTo(gpa10Exact, 2),
+    totalGradePoints4: roundTo(totalGradePoints4, 4),
+    totalWeighted10: roundTo(totalWeighted10, 4),
+    gradedCredits,
+    passedGradedCredits,
+    failedCredits,
+    exemptCredits,
+    earnedCredits,
+    requiredCredits,
+    remainingCredits,
+    retakeCredits,
+    improvementCredits,
+    failedElectiveCredits,
+    retakeRatio: roundTo(retakeRatio, 4),
+    exceedsRetakeLimit: retakeRatio > RETAKE_DEMOTION_RATIO,
+    dedupedCourses: deduped,
+    mergedEarlyCount,
+    mergedEarlyCredits,
+  };
+}
