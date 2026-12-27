@@ -244,7 +244,7 @@ export function GpaTrendChart({ semesters, projectedSemesters = [] }) {
           />
         )}
 
-        {activeIdx !== null && (
+        {activeItem && (
           <line
             x1={xFor(activeIdx)}
             y1={padT}

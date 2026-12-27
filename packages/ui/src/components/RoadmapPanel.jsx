@@ -6,6 +6,7 @@ import {
   autoScheduleRoadmap,
   formatSemesterLabel,
   nextSemesterCode,
+  parseSemesterNumeric,
   parseSemesterParts,
   parseStudentProgramInfo,
 } from "@bksc/core";
@@ -129,25 +130,32 @@ export function RoadmapPanel({
     onNotify?.(`Đã tự chia lộ trình thành ${scheduled.length} học kỳ theo quy chế.`);
   };
 
+  const sortedSemesters = [...semesters].sort(
+    (a, b) => parseSemesterNumeric(a.semCode) - parseSemesterNumeric(b.semCode)
+  );
+
   const handleAddSemester = (isSummer) => {
-    const last = semesters[semesters.length - 1];
+    const usedCodes = new Set(semesters.map((s) => s.semCode));
+    const last = sortedSemesters[sortedSemesters.length - 1];
     let semCode;
     if (isSummer) {
-      semCode = computeNextSummerCode(semesters, currentSemesterCode);
-    } else if (last?.semCode) {
-      semCode = nextSemesterCode(last.semCode, { includeSummer: false });
+      semCode = computeNextSummerCode(sortedSemesters, currentSemesterCode);
+      while (usedCodes.has(semCode)) {
+        semCode = `${(parseSemesterParts(semCode)?.year || 2026) + 1}3`;
+      }
     } else {
-      semCode = nextSemesterCode(currentSemesterCode, { includeSummer: false });
+      semCode = last?.semCode
+        ? nextSemesterCode(last.semCode, { includeSummer: false })
+        : nextSemesterCode(currentSemesterCode, { includeSummer: false });
+      while (usedCodes.has(semCode)) {
+        semCode = nextSemesterCode(semCode, { includeSummer: false });
+      }
     }
-    if (semesters.some((s) => s.semCode === semCode)) {
-      semCode = isSummer
-        ? `${(parseSemesterParts(semCode)?.year || 2026) + 1}3`
-        : nextSemesterCode(semCode, { includeSummer: false });
-    }
-    onChangeSemesters?.(
-      [...semesters, { semCode, isSummer, courses: [], retakes: [] }],
-      { mode: "roadmap" }
-    );
+    const nextSemesters = [
+      ...semesters,
+      { semCode, isSummer, courses: [], retakes: [] },
+    ].sort((a, b) => parseSemesterNumeric(a.semCode) - parseSemesterNumeric(b.semCode));
+    onChangeSemesters?.(nextSemesters, { mode: "roadmap" });
   };
 
   const handleDeleteSemester = (semCode) => {
@@ -359,7 +367,7 @@ export function RoadmapPanel({
         </div>
       </section>
 
-      {semesters.length === 0 ? (
+      {sortedSemesters.length === 0 ? (
         <section className="panel">
           <p className="muted" style={{ margin: 0 }}>
             Chưa có học kỳ nào trong lộ trình. Bấm “Tự chia lộ trình theo quy chế” hoặc thêm học kỳ thủ công để tính tín chỉ, cảnh báo quy chế và học phí ước tính.
@@ -367,7 +375,7 @@ export function RoadmapPanel({
         </section>
       ) : (
         <div className="roadmap-sem-list">
-          {semesters.map((sem) => {
+          {sortedSemesters.map((sem) => {
             const semEval = evalBySem.get(sem.semCode);
             const items = getAllItems(sem);
             const regularCr = semEval?.regularAcademicCredits ?? 0;
@@ -515,7 +523,7 @@ export function RoadmapPanel({
                               moveItem(sem.semCode, item._bucket, item.id, e.target.value)
                             }
                           >
-                            {semesters.map((opt) => (
+                            {sortedSemesters.map((opt) => (
                               <option key={opt.semCode} value={opt.semCode}>
                                 {formatSemesterLabel(opt.semCode)}
                               </option>

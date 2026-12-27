@@ -150,7 +150,8 @@ export function ScenarioComparison({
     [evaluatedList, baselineId]
   );
 
-  const anyRoadmap = comparisonRows.some((r) => Boolean(r.endSemesterCode));
+  const baselineRow = comparisonRows.find((r) => r.isBaseline) || comparisonRows[0] || null;
+  const baselineHasRoadmap = Boolean(baselineRow?.endSemesterCode);
   const canAdd = scenarios.length < MAX_SCENARIOS;
   const canDelete = scenarios.length > 1;
 
@@ -257,12 +258,12 @@ export function ScenarioComparison({
         <table className="scenario-table">
           <thead>
             <tr>
-              <th>Kịch bản</th>
-              <th>GPA hệ 4</th>
-              <th>Xếp loại</th>
-              <th>Mốc ra trường</th>
-              <th>Học phí ước tính</th>
-              <th>Quy chế</th>
+              <th scope="col">Kịch bản</th>
+              <th scope="col">GPA hệ 4</th>
+              <th scope="col">Xếp loại</th>
+              <th scope="col">Mốc ra trường</th>
+              <th scope="col">Học phí ước tính</th>
+              <th scope="col">Quy chế</th>
             </tr>
           </thead>
           <tbody>
@@ -270,12 +271,14 @@ export function ScenarioComparison({
               const deltaGpaSign = row.deltaGpa4 >= 0 ? "+" : "";
               const deltaTuitionSign = row.deltaTuition >= 0 ? "+" : "";
               const hasRoadmap = Boolean(row.endSemesterCode);
+              const showTuitionDelta =
+                !row.isBaseline && hasRoadmap && baselineHasRoadmap && row.deltaTuition !== 0;
               return (
                 <tr
                   key={row.id}
                   className={row.id === activeId ? "is-active-row" : undefined}
                 >
-                  <th data-label="Kịch bản">
+                  <th scope="row" data-label="Kịch bản">
                     <div className="row" style={{ gap: "0.35rem" }}>
                       <strong>{row.name || "Kịch bản"}</strong>
                       {row.isBaseline && <span className="pill pill-info">Gốc</span>}
@@ -315,12 +318,10 @@ export function ScenarioComparison({
                     )}
                   </td>
                   <td data-label="Học phí ước tính">
-                    {hasRoadmap || anyRoadmap ? (
+                    {hasRoadmap ? (
                       <div className="scenario-cell-stack">
-                        <span className="mono">
-                          {hasRoadmap ? formatVnd(row.totalTuition) : "0 đ"}
-                        </span>
-                        {!row.isBaseline && row.deltaTuition !== 0 && (
+                        <span className="mono">{formatVnd(row.totalTuition)}</span>
+                        {showTuitionDelta && (
                           <span
                             className={`mono scenario-delta ${
                               row.deltaTuition < 0 ? "is-pos" : "is-neg"

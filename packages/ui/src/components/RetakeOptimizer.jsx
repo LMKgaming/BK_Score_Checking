@@ -46,6 +46,7 @@ export function RetakeOptimizer({
     setExcludedCodes((prev) =>
       prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
     );
+    setResult(null);
   };
 
   const handleRun = () => {
@@ -87,7 +88,10 @@ export function RetakeOptimizer({
             className="bk-select bk-select-sm"
             aria-label="Mục tiêu xếp loại"
             value={targetTierKey}
-            onChange={(e) => setTargetTierKey(e.target.value)}
+            onChange={(e) => {
+              setTargetTierKey(e.target.value);
+              setResult(null);
+            }}
           >
             {TIER_OPTIONS.map((t) => (
               <option key={t.key} value={t.key}>
@@ -103,7 +107,10 @@ export function RetakeOptimizer({
             className="bk-select bk-select-sm"
             aria-label="Điểm mục tiêu học lại"
             value={targetLetter}
-            onChange={(e) => setTargetLetter(e.target.value)}
+            onChange={(e) => {
+              setTargetLetter(e.target.value);
+              setResult(null);
+            }}
           >
             <option value="A">A (4.0)</option>
             <option value="B+">B+ (3.5)</option>
@@ -119,7 +126,10 @@ export function RetakeOptimizer({
             className="input input-sm tabular"
             aria-label="Số tín chỉ học lại tối đa"
             value={maxCredits}
-            onChange={(e) => setMaxCredits(Math.max(1, Number(e.target.value) || 1))}
+            onChange={(e) => {
+              setMaxCredits(Math.max(1, Number(e.target.value) || 1));
+              setResult(null);
+            }}
           />
         </label>
       </div>

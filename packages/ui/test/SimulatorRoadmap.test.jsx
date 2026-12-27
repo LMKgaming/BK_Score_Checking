@@ -287,4 +287,146 @@ describe("Multi-Scenario, Roadmap Tuition & Retake Optimizer UI", () => {
     expect(readout).toHaveTextContent("Dự kiến");
     expect(readout).toHaveTextContent("3.25");
   });
+
+  it("renders em-dash tuition without delta for flat vs roadmap comparison and includes table scope attributes", async () => {
+    const { simPanel } = await openSimulatorTab();
+
+    // Create scenario 2 and auto-schedule a roadmap while scenario 1 remains flat baseline
+    fireEvent.click(within(simPanel).getByRole("button", { name: /\+ Tạo kịch bản/i }));
+    fireEvent.click(within(simPanel).getByRole("button", { name: /^Lộ trình học kỳ$/i }));
+    fireEvent.click(within(simPanel).getByRole("button", { name: /Tự chia lộ trình theo quy chế/i }));
+
+    const compareRegion = within(simPanel).getByRole("region", { name: /So sánh kịch bản/i });
+    const colHeaders = [...compareRegion.querySelectorAll("thead th")];
+    expect(colHeaders.every((th) => th.getAttribute("scope") === "col")).toBe(true);
+    const rowHeaders = [...compareRegion.querySelectorAll("tbody th")];
+    expect(rowHeaders.every((th) => th.getAttribute("scope") === "row")).toBe(true);
+
+    const rows = [...compareRegion.querySelectorAll("tbody tr")];
+    expect(rows).toHaveLength(2);
+    const flatTuitionCell = rows[0].querySelector('td[data-label="Học phí ước tính"]');
+    const roadmapTuitionCell = rows[1].querySelector('td[data-label="Học phí ước tính"]');
+    expect(flatTuitionCell).toHaveTextContent("—");
+    expect(flatTuitionCell).not.toHaveTextContent("0 đ");
+    expect(roadmapTuitionCell).toHaveTextContent("đ");
+    expect(roadmapTuitionCell.querySelector(".scenario-delta")).toBeNull();
+  });
+
+  it("shows explicit roadmap override notice in Danh sách môn and when applying optimizer retakes in roadmap mode", async () => {
+    const { simPanel } = await openSimulatorTab();
+
+    fireEvent.click(within(simPanel).getByRole("button", { name: /^Lộ trình học kỳ$/i }));
+    fireEvent.click(within(simPanel).getByRole("button", { name: /Tự chia lộ trình theo quy chế/i }));
+
+    // Flat view shows notice that roadmap drives GPA/chart
+    fireEvent.click(within(simPanel).getByRole("button", { name: /^Danh sách môn$/i }));
+    expect(
+      within(simPanel).getByText(/đang tính GPA, xếp loại và biểu đồ theo/i)
+    ).toBeInTheDocument();
+
+    // Optimizer apply in roadmap mode clearly explains decoupling
+    fireEvent.click(within(simPanel).getByRole("button", { name: /^Tối ưu cải thiện$/i }));
+    fireEvent.click(within(simPanel).getByRole("button", { name: /Gợi ý tổ hợp tối ưu/i }));
+    fireEvent.click(within(simPanel).getByRole("button", { name: /Áp dụng vào kịch bản/i }));
+    expect(
+      within(simPanel).getByText(/Lộ trình học kỳ đang bật nên GPA lộ trình sẽ không tự thay đổi/i)
+    ).toBeInTheDocument();
+  });
+
+  it("clears stale RetakeOptimizer results when controls or active scenario change", async () => {
+    const { simPanel } = await openSimulatorTab();
+    fireEvent.click(within(simPanel).getByRole("button", { name: /^Tối ưu cải thiện$/i }));
+
+    const runOptimizer = () =>
+      fireEvent.click(within(simPanel).getByRole("button", { name: /Gợi ý tổ hợp tối ưu/i }));
+    const queryResult = () =>
+      within(simPanel).queryByRole("region", { name: /Kết quả gợi ý cải thiện/i });
+
+    runOptimizer();
+    expect(queryResult()).toBeInTheDocument();
+
+    fireEvent.change(within(simPanel).getByLabelText(/Điểm mục tiêu học lại/i), {
+      target: { value: "B+" },
+    });
+    expect(queryResult()).toBeNull();
+
+    runOptimizer();
+    fireEvent.change(within(simPanel).getByLabelText(/Mục tiêu xếp loại/i), {
+      target: { value: "excellent" },
+    });
+    expect(queryResult()).toBeNull();
+
+    runOptimizer();
+    fireEvent.change(within(simPanel).getByLabelText(/Số tín chỉ học lại tối đa/i), {
+      target: { value: "12" },
+    });
+    expect(queryResult()).toBeNull();
+
+    runOptimizer();
+    fireEvent.click(within(simPanel).getByRole("button", { name: /MT1003/i }));
+    expect(queryResult()).toBeNull();
+
+    runOptimizer();
+    expect(queryResult()).toBeInTheDocument();
+    fireEvent.click(within(simPanel).getByRole("button", { name: /\+ Tạo kịch bản/i }));
+    expect(queryResult()).toBeNull();
+  });
+
+  it("sorts unsorted semesters chronologically and adds unique sorted codes after deleting a middle semester", async () => {
+    localStorage.setItem(
+      "bksc_simulator_scenarios_v3_2410123",
+      JSON.stringify({
+        activeId: "sc_u",
+        baselineId: "sc_u",
+        scenarios: [
+          {
+            id: "sc_u",
+            name: "Chưa sắp xếp",
+            mode: "roadmap",
+            plannedCourses: [],
+            retakeOverrides: [],
+            semesters: [
+              { semCode: "20271", isSummer: false, courses: [], retakes: [] },
+              { semCode: "20262", isSummer: false, courses: [], retakes: [] },
+              { semCode: "20263", isSummer: true, courses: [], retakes: [] },
+            ],
+            tuitionConfig: {
+              programType: "CQ",
+              admissionYear: 2024,
+              tuitionVariant: "default",
+              auditCampus: "cs2",
+            },
+          },
+        ],
+      })
+    );
+
+    const { simPanel } = await openSimulatorTab();
+    fireEvent.click(within(simPanel).getByRole("button", { name: /^Lộ trình học kỳ$/i }));
+
+    const getCardTitles = () =>
+      [...simPanel.querySelectorAll(".sem-card-head strong")].map((el) => el.textContent);
+
+    expect(getCardTitles()).toEqual([
+      "HK2 2026–2027",
+      "HK hè 2026–2027",
+      "HK1 2027–2028",
+    ]);
+
+    // Delete middle summer semester, then add a main and two summer semesters
+    fireEvent.click(within(simPanel).getByRole("button", { name: /Xóa HK hè 2026–2027/i }));
+    fireEvent.click(within(simPanel).getByRole("button", { name: /\+ Thêm HK chính/i }));
+    fireEvent.click(within(simPanel).getByRole("button", { name: /\+ Thêm HK hè/i }));
+    fireEvent.click(within(simPanel).getByRole("button", { name: /\+ Thêm HK hè/i }));
+
+    const titles = getCardTitles();
+    expect(titles).toEqual([
+      "HK2 2026–2027",
+      "HK1 2027–2028",
+      "HK2 2027–2028",
+      "HK hè 2027–2028",
+      "HK hè 2028–2029",
+    ]);
+    expect(new Set(titles).size).toBe(titles.length);
+  });
 });

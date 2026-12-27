@@ -1544,7 +1544,9 @@ h3 {
     border-radius: 8px;
     padding: 0.4rem 0.35rem;
     font-size: 0.76rem;
-    white-space: nowrap;
+    white-space: normal;
+    line-height: 1.25;
+    text-align: center;
   }
 }
 
@@ -2497,6 +2499,7 @@ h3 {
 
 .scenario-compare-wrap {
   container-type: inline-size;
+  overflow-x: auto;
   border-block-start: 1px solid var(--border);
   padding-block-start: 0.65rem;
   display: flex;
@@ -2648,7 +2651,7 @@ h3 {
 /* Roadmap Panel & Semester Cards */
 .roadmap-config-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 0.65rem;
 }
 
@@ -2843,7 +2846,7 @@ h3 {
 /* Smart Retake Optimizer */
 .optimizer-controls {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 0.65rem;
 }
 
@@ -2866,7 +2869,7 @@ h3 {
 
 .optimizer-metrics {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 0.55rem;
 }
 

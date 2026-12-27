@@ -318,7 +318,9 @@ export function SimulatorTab({
       };
     });
     setStatusMsg(
-      `Đã áp dụng ${selectedCourses.length} môn cải thiện vào kịch bản "${activeScenario.name}".`
+      activeIsRoadmap
+        ? `Đã lưu ${selectedCourses.length} môn cải thiện vào Danh sách môn của kịch bản "${activeScenario.name}". Lộ trình học kỳ đang bật nên GPA lộ trình sẽ không tự thay đổi trừ khi bạn thêm các môn này vào một học kỳ.`
+        : `Đã áp dụng ${selectedCourses.length} môn cải thiện vào kịch bản "${activeScenario.name}".`
     );
   };
 
@@ -696,7 +698,15 @@ export function SimulatorTab({
       </div>
 
       {subView === "flat" && (
-        <div className="grid-simulator">
+        <div className="stack">
+          {activeIsRoadmap && (
+            <div className="notice notice-info" role="status">
+              Kịch bản này đang tính GPA, xếp loại và biểu đồ theo{" "}
+              <strong>Lộ trình học kỳ</strong>. Các chỉnh sửa trong{" "}
+              <strong>Danh sách môn</strong> chỉ áp dụng khi kịch bản không có học kỳ lộ trình.
+            </div>
+          )}
+          <div className="grid-simulator">
           <section className="panel stack">
             <div className="row-between">
               <div>
@@ -924,6 +934,7 @@ export function SimulatorTab({
             />
           </section>
         </div>
+        </div>
       )}
 
       {subView === "roadmap" && (
@@ -953,6 +964,7 @@ export function SimulatorTab({
 
       {subView === "optimizer" && (
         <RetakeOptimizer
+          key={activeScenario.id}
           baseSummary={baseSummary}
           tuitionConfig={activeScenario.tuitionConfig}
           roadmapEvaluation={activeIsRoadmap ? activeEntry?.evaluated : null}
