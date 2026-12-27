@@ -3123,3 +3123,176 @@ h3 {
     align-items: flex-start;
   }
 }
+
+/* Graduation Milestones & Unlock Gates Card */
+.milestones-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.milestone-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.milestone-track {
+  position: relative;
+  inline-size: 100%;
+  block-size: 10px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: visible;
+}
+
+.milestone-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: 999px;
+}
+
+.milestone-marker {
+  position: absolute;
+  inset-block: -4px;
+  inline-size: 2.5px;
+  border-radius: 2px;
+  background: var(--text);
+  transform: translateX(-50%);
+}
+
+.milestone-marker.is-unlocked {
+  background: var(--emerald);
+}
+
+.milestone-gates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.55rem;
+}
+
+.milestone-gate-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-alt) 50%, var(--surface));
+}
+
+.milestone-gate-name {
+  font-size: 0.84rem;
+}
+
+.milestone-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.milestone-status-pill {
+  gap: 0.28rem;
+}
+
+.milestone-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+  padding-block-start: 0.7rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.milestone-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  font-size: 0.83rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.milestone-ref-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin-block-start: 0.65rem;
+}
+
+.milestone-ref-note {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border-inline-start: 3px solid var(--warn-fg);
+  font-size: 0.79rem;
+}
+
+.milestone-ref-table-wrap {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.milestone-ref-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.milestone-ref-table th,
+.milestone-ref-table td {
+  padding: 0.44rem 0.56rem;
+  border-block-end: 1px solid var(--border);
+  text-align: center;
+}
+
+.milestone-ref-table th {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--surface-alt) 65%, var(--surface));
+}
+
+.milestone-ref-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.milestone-ref-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--surface-alt) 45%, var(--surface));
+}
+
+.milestone-ctxh-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.milestone-ctxh-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.milestone-ctxh-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.28rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-alt) 50%, var(--surface));
+  font-size: 0.78rem;
+}
+
+@media (max-width: 520px) {
+  .milestone-gates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

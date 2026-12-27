@@ -309,6 +309,8 @@ export function App({ dataSource, variant = "web" }) {
             mergeEarlyEnabled={mergeEarlyEnabled}
             scholarshipSemesters={bundle.scholarshipSemesters}
             projectedSemesters={projectedSemesters}
+            ctdtBlocks={bundle.ctdtBlocks}
+            transcriptCourses={bundle.transcriptCourses}
           />
         </AnimatedPanel>
 
