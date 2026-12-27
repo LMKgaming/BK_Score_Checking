@@ -5,3 +5,5 @@ export * from "./gpa.js";
 export * from "./predictor.js";
 export * from "./casAuth.js";
 export * from "./mybkClient.js";
+export * from "./tuitionRules.js";
+export * from "./roadmapSimulator.js";
