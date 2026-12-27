@@ -9,6 +9,7 @@ import {
   GradeDistribution,
 } from "../components/VisualWidgets.jsx";
 import { GpaTrendChart } from "../components/GpaTrendChart.jsx";
+import { MilestonesCard } from "../components/MilestonesCard.jsx";
 import { IconChevronDown } from "../components/Icons.jsx";
 
 function getCurrentStanding(gpa4Round2, gradedCredits = 0) {
@@ -45,6 +46,8 @@ export function OverviewTab({
   mergeEarlyEnabled,
   scholarshipSemesters = [],
   projectedSemesters = [],
+  ctdtBlocks = [],
+  transcriptCourses = [],
 }) {
   const hasGraded = (Number(summary.gradedCredits) || 0) > 0;
   const standing = getCurrentStanding(summary.gpa4Round2, summary.gradedCredits);
@@ -299,6 +302,15 @@ export function OverviewTab({
           </section>
         </div>
       </div>
+
+      {/* Row 3: Graduation Milestones & Unlock Gates */}
+      <MilestonesCard
+        key={profile?.mssv || "anon"}
+        profile={profile}
+        gpaSummary={summary}
+        ctdtBlocks={ctdtBlocks}
+        transcriptCourses={transcriptCourses}
+      />
     </div>
   );
 }
