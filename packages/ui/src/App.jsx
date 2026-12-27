@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { MotionConfig } from "motion/react";
 import { calculateExactGpa, predictHonors } from "@bksc/core";
 import "@fontsource/be-vietnam-pro/400.css";
@@ -66,6 +66,13 @@ export function App({ dataSource, variant = "web" }) {
   const [earlyLoading, setEarlyLoading] = useState(false);
   const [earlyError, setEarlyError] = useState("");
   const [mergeEarlyEnabled, setMergeEarlyEnabled] = useState(false);
+  const [projectedSemesters, setProjectedSemesters] = useState([]);
+
+  const handleProjectedTrendChange = useCallback((nextPoints) => {
+    const safeNext = Array.isArray(nextPoints) ? nextPoints : [];
+    const nextKey = JSON.stringify(safeNext);
+    setProjectedSemesters((prev) => (JSON.stringify(prev) === nextKey ? prev : safeNext));
+  }, []);
 
   const [storedScheme, setStoredScheme] = useState(() => readStoredScheme());
   const [systemScheme, setSystemScheme] = useState(() => getSystemScheme());
@@ -162,6 +169,7 @@ export function App({ dataSource, variant = "web" }) {
     setLoadedEarlySemester(null);
     setEarlyError("");
     setMergeEarlyEnabled(false);
+    setProjectedSemesters([]);
     setActiveTab("overview");
   };
 
@@ -300,6 +308,7 @@ export function App({ dataSource, variant = "web" }) {
             predictions={effectivePredictions}
             mergeEarlyEnabled={mergeEarlyEnabled}
             scholarshipSemesters={bundle.scholarshipSemesters}
+            projectedSemesters={projectedSemesters}
           />
         </AnimatedPanel>
 
@@ -310,6 +319,9 @@ export function App({ dataSource, variant = "web" }) {
             profile={bundle.profile}
             baseSummary={effectiveSummary}
             ctdtBlocks={bundle.ctdtBlocks}
+            currentSemesterCode={bundle.currentSemesterCode}
+            transcriptCourses={bundle.transcriptCourses}
+            onProjectedTrendChange={handleProjectedTrendChange}
           />
         </AnimatedPanel>
 

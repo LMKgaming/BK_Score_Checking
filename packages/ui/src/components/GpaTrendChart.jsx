@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { motion } from "motion/react";
+import { parseSemesterNumeric } from "@bksc/core";
 import { EASE_OUT } from "./MotionPrimitives.jsx";
 
 function buildSmoothPath(points) {
@@ -15,7 +16,7 @@ function buildSmoothPath(points) {
   return d;
 }
 
-export function GpaTrendChart({ semesters }) {
+export function GpaTrendChart({ semesters, projectedSemesters = [] }) {
   const [activeIdx, setActiveIdx] = useState(null);
 
   const valid = (Array.isArray(semesters) ? semesters : [])
@@ -25,16 +26,32 @@ export function GpaTrendChart({ semesters }) {
       hk4: Number.parseFloat(s.diemTBTLHKHe4 ?? s.diemTBTLHocKy),
       cum4: Number.parseFloat(s.diemTBTLChungHe4 ?? s.diemTBTLChung),
       hk10: Number.parseFloat(s.diemTBTLHKHe10 ?? s.diemTBTLHocKyHe10),
+      isProjected: false,
     }))
     .filter((s) => Number.isFinite(s.hk4) || Number.isFinite(s.cum4))
     .reverse();
 
-  if (valid.length === 0) {
+  const projected = (Array.isArray(projectedSemesters) ? projectedSemesters : [])
+    .filter((s) => s?.code)
+    .map((s) => ({
+      code: String(s.code),
+      hk4: Number.parseFloat(s.hk4),
+      cum4: Number.parseFloat(s.cum4),
+      hk10: Number.parseFloat(s.hk10),
+      isProjected: true,
+    }))
+    .filter((s) => Number.isFinite(s.hk4) || Number.isFinite(s.cum4))
+    .sort((a, b) => parseSemesterNumeric(a.code) - parseSemesterNumeric(b.code));
+
+  const allPoints = [...valid, ...projected];
+  const hasProjected = projected.length > 0;
+
+  if (allPoints.length === 0) {
     return <p className="muted" style={{ margin: 0 }}>Chưa có đủ dữ liệu học kỳ để vẽ biểu đồ.</p>;
   }
 
-  if (valid.length === 1) {
-    const only = valid[0];
+  if (allPoints.length === 1 && !hasProjected) {
+    const only = allPoints[0];
     const cumPct = Number.isFinite(only.cum4) ? Math.min(100, Math.round((only.cum4 / 4) * 100)) : 0;
     const hkPct = Number.isFinite(only.hk4) ? Math.min(100, Math.round((only.hk4 / 4) * 100)) : 0;
     return (
@@ -95,7 +112,9 @@ export function GpaTrendChart({ semesters }) {
   const yMin = 1.6;
   const yMax = 4.0;
 
-  const xFor = (i) => padL + (i / (valid.length - 1)) * plotW;
+  const denom = Math.max(1, allPoints.length - 1);
+  const xFor = (i) =>
+    allPoints.length === 1 ? padL + plotW / 2 : padL + (i / denom) * plotW;
   const yFor = (val) => {
     const clamped = Math.max(yMin, Math.min(yMax, val));
     return padT + plotH - ((clamped - yMin) / (yMax - yMin)) * plotH;
@@ -108,21 +127,46 @@ export function GpaTrendChart({ semesters }) {
     .map((d, i) => (Number.isFinite(d.cum4) ? { x: xFor(i), y: yFor(d.cum4), val: d.cum4 } : null))
     .filter(Boolean);
 
+  const projStartIdx = valid.length > 0 ? valid.length - 1 : 0;
+  const projCumCoords = hasProjected
+    ? allPoints
+        .slice(projStartIdx)
+        .map((d, offset) =>
+          Number.isFinite(d.cum4)
+            ? { x: xFor(projStartIdx + offset), y: yFor(d.cum4), val: d.cum4 }
+            : null
+        )
+        .filter(Boolean)
+    : [];
+  const projHkCoords = hasProjected
+    ? allPoints
+        .slice(projStartIdx)
+        .map((d, offset) =>
+          Number.isFinite(d.hk4)
+            ? { x: xFor(projStartIdx + offset), y: yFor(d.hk4), val: d.hk4 }
+            : null
+        )
+        .filter(Boolean)
+    : [];
+
   const hkPath = buildSmoothPath(hkCoords);
   const cumPath = buildSmoothPath(cumCoords);
+  const projCumPath = projCumCoords.length > 1 ? buildSmoothPath(projCumCoords) : "";
+  const projHkPath = projHkCoords.length > 1 ? buildSmoothPath(projHkCoords) : "";
   const areaPath =
     cumCoords.length > 1
       ? `${cumPath} L ${cumCoords[cumCoords.length - 1].x} ${padT + plotH} L ${cumCoords[0].x} ${padT + plotH} Z`
       : "";
 
   const ticks = [2.0, 2.5, 3.2, 3.6, 4.0];
-  const activeItem = activeIdx !== null ? valid[activeIdx] : null;
+  const activeItem = activeIdx !== null ? allPoints[activeIdx] : null;
 
   return (
     <div className="chart-box" onMouseLeave={() => setActiveIdx(null)}>
       {activeItem ? (
         <div className="chart-readout is-active" role="status" aria-live="polite">
           <strong className="mono chart-readout-hk">HK {activeItem.code}</strong>
+          {activeItem.isProjected && <span className="pill pill-info">Dự kiến</span>}
           {Number.isFinite(activeItem.cum4) && (
             <span className="chart-readout-item">
               <span className="legend-dot" style={{ background: "var(--accent)" }} aria-hidden="true" />
@@ -200,7 +244,7 @@ export function GpaTrendChart({ semesters }) {
           />
         )}
 
-        {activeIdx !== null && (
+        {activeItem && (
           <line
             x1={xFor(activeIdx)}
             y1={padT}
@@ -240,12 +284,35 @@ export function GpaTrendChart({ semesters }) {
           />
         )}
 
-        {valid.map((d, i) => {
+        {projCumPath && (
+          <path
+            d={projCumPath}
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth="2.4"
+            strokeDasharray="5 4"
+            strokeLinecap="round"
+          />
+        )}
+        {projHkPath && (
+          <path
+            d={projHkPath}
+            fill="none"
+            stroke="var(--emerald)"
+            strokeWidth="1.8"
+            strokeDasharray="5 4"
+            strokeOpacity="0.72"
+            strokeLinecap="round"
+          />
+        )}
+
+        {allPoints.map((d, i) => {
           const isActive = activeIdx === i;
           const xLeft = i === 0 ? padL - 10 : (xFor(i - 1) + xFor(i)) / 2;
-          const xRight = i === valid.length - 1 ? width - padR + 10 : (xFor(i) + xFor(i + 1)) / 2;
+          const xRight = i === allPoints.length - 1 ? width - padR + 10 : (xFor(i) + xFor(i + 1)) / 2;
+          const labelSuffix = d.isProjected ? " (Dự kiến)" : "";
           return (
-            <g key={d.code}>
+            <g key={`${d.code}-${d.isProjected ? "p" : "h"}-${i}`}>
               {Number.isFinite(d.hk4) && (
                 <>
                   {isActive && (
@@ -282,11 +349,11 @@ export function GpaTrendChart({ semesters }) {
                     cx={xFor(i)}
                     cy={yFor(d.cum4)}
                     r={isActive ? "5.6" : "4.5"}
-                    fill="var(--accent)"
-                    stroke="var(--surface)"
-                    strokeWidth="2"
+                    fill={d.isProjected ? "var(--surface)" : "var(--accent)"}
+                    stroke={d.isProjected ? "var(--accent)" : "var(--surface)"}
+                    strokeWidth={d.isProjected ? "2.2" : "2"}
                   />
-                  {(i === 0 || i === valid.length - 1) && (
+                  {(i === 0 || i === allPoints.length - 1) && (
                     <text
                       x={xFor(i)}
                       y={
@@ -325,7 +392,7 @@ export function GpaTrendChart({ semesters }) {
                 className="chart-hitbox"
                 tabIndex={0}
                 role="button"
-                aria-label={`HK ${d.code}: tích lũy ${Number.isFinite(d.cum4) ? d.cum4.toFixed(2) : "—"}, học kỳ ${Number.isFinite(d.hk4) ? d.hk4.toFixed(2) : "—"}`}
+                aria-label={`HK ${d.code}${labelSuffix}: tích lũy ${Number.isFinite(d.cum4) ? d.cum4.toFixed(2) : "—"}, học kỳ ${Number.isFinite(d.hk4) ? d.hk4.toFixed(2) : "—"}`}
                 onMouseEnter={() => setActiveIdx(i)}
                 onFocus={() => setActiveIdx(i)}
                 onBlur={() => setActiveIdx(null)}
@@ -344,6 +411,12 @@ export function GpaTrendChart({ semesters }) {
           <span className="legend-line legend-line-dash" aria-hidden="true" />
           Từng học kỳ
         </span>
+        {hasProjected && (
+          <span className="legend-item">
+            <span className="legend-line legend-line-proj" aria-hidden="true" />
+            Dự kiến
+          </span>
+        )}
       </div>
     </div>
   );
