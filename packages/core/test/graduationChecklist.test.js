@@ -238,6 +238,29 @@ describe("evaluateGraduationMilestones", () => {
         ctdtBlocks: [{ name: "Chuyên ngành", completed: false }],
       }).generalBlockCompleted
     ).toBeNull();
+
+    // Non-math blocks containing "toan" must NOT match as general education blocks
+    expect(
+      evaluateGraduationMilestones({
+        ctdtBlocks: [
+          { name: "An toàn thông tin", completed: false },
+          { name: "An toàn lao động", completed: false },
+          { name: "Kế toán", completed: false },
+          { name: "Tính toán khoa học", completed: false },
+        ],
+      }).generalBlockCompleted
+    ).toBeNull();
+
+    expect(
+      evaluateGraduationMilestones({
+        ctdtBlocks: [
+          { name: "Kiến thức đại cương", completed: true },
+          { name: "Toán cao cấp", completed: true },
+          { name: "An toàn thông tin", completed: false },
+          { name: "Kế toán", completed: false },
+        ],
+      }).generalBlockCompleted
+    ).toBe(true);
   });
 
   it("determines requiresMosExcel by program and admission cohort", () => {

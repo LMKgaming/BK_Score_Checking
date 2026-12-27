@@ -188,7 +188,11 @@ export function MilestonesCard({
               <div className="row-between" style={{ gap: "0.35rem" }}>
                 <strong className="milestone-gate-name">{gate.label}</strong>
                 <span className={`pill ${gate.unlocked ? "pill-success" : "pill-neutral"}`}>
-                  {gate.unlocked ? "Đã mở" : `Thiếu ${gate.creditsShort} TC`}
+                  {requiredCredits <= 0
+                    ? "Chưa đủ dữ liệu"
+                    : gate.unlocked
+                      ? "Đã mở"
+                      : `Thiếu ${gate.creditsShort} TC`}
                 </span>
               </div>
               <div className="muted mono">

@@ -124,4 +124,17 @@ describe("MilestonesCard", () => {
     expect(within(details).getByText(/15 ngày/i)).toBeInTheDocument();
     expect(/\p{Extended_Pictographic}/u.test(container.textContent || "")).toBe(false);
   });
+
+  it("renders 'Chưa đủ dữ liệu' instead of 'Thiếu 0 TC' when requiredCredits is 0", () => {
+    render(
+      <MilestonesCard
+        profile={{ mssv: "2310001" }}
+        gpaSummary={{ earnedCredits: 0, requiredCredits: 0, gradedCredits: 0, gpa4Round2: 0 }}
+        ctdtBlocks={[]}
+        transcriptCourses={[]}
+      />
+    );
+    expect(screen.getAllByText("Chưa đủ dữ liệu")).toHaveLength(3);
+    expect(screen.queryByText(/Thiếu 0 TC/i)).toBeNull();
+  });
 });

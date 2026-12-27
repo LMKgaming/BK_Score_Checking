@@ -212,6 +212,23 @@ function buildUnlockGates(programInfo, earnedCredits, requiredCredits, creditPro
   });
 }
 
+const EXCLUDED_MATH_RE = /\b(an|ke|tinh)\s+toan\b/;
+
+function isGeneralBlockName(normalizedName) {
+  if (!normalizedName) return false;
+  if (
+    normalizedName.includes("dai cuong") ||
+    normalizedName.includes("khoa hoc tu nhien") ||
+    normalizedName.includes("toan va khoa hoc tu nhien") ||
+    normalizedName.includes("toan ung dung") ||
+    normalizedName.includes("toan hoc") ||
+    normalizedName.includes("toan cao cap")
+  ) {
+    return true;
+  }
+  return /^toan(\b|\s|-)/.test(normalizedName) && !EXCLUDED_MATH_RE.test(normalizedName);
+}
+
 export function evaluateGraduationMilestones({
   profile = {},
   gpaSummary = {},
@@ -263,10 +280,7 @@ export function evaluateGraduationMilestones({
   );
 
   const blocks = Array.isArray(ctdtBlocks) ? ctdtBlocks : [];
-  const generalBlocks = blocks.filter((block) => {
-    const n = normalizeVi(block?.name || "");
-    return n.includes("dai cuong") || n.includes("toan") || n.includes("khoa hoc tu nhien");
-  });
+  const generalBlocks = blocks.filter((block) => isGeneralBlockName(normalizeVi(block?.name || "")));
   const generalBlockCompleted =
     generalBlocks.length > 0 ? generalBlocks.every((block) => Boolean(block?.completed)) : null;
 
