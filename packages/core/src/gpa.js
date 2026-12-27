@@ -1,3 +1,4 @@
+import { isCoursePassed, isGraduationCourse } from "./academicRules.js";
 import {
   LATEST_ATTEMPT_POLICY_SEMESTER,
   LETTER_TO_GPA4,
@@ -81,6 +82,165 @@ function buildElectiveOnlyCodes(ctdtBlocks) {
     if (!requiredCodes.has(code)) onlyElective.add(code);
   }
   return onlyElective;
+}
+
+function pickOptimalElectiveSubset(courses, requiredCredits, baseCredits, basePoints4) {
+  const n = courses.length;
+  if (n > 20) {
+    const sorted = [...courses].sort((a, b) => {
+      if (Math.abs(b.gpa4 - a.gpa4) > 1e-9) return b.gpa4 - a.gpa4;
+      return b.diemSo - a.diemSo;
+    });
+    const picked = [];
+    let sum = 0;
+    for (const c of sorted) {
+      if (sum >= requiredCredits) break;
+      picked.push(c);
+      sum += c.soTinChi;
+    }
+    return picked;
+  }
+
+  const credits = courses.map((c) => c.soTinChi);
+  const pts4 = courses.map((c) => c.gpa4 * c.soTinChi);
+  const pts10 = courses.map((c) => c.diemSo * c.soTinChi);
+  const suffixCredits = new Array(n + 1).fill(0);
+  for (let i = n - 1; i >= 0; i--) {
+    suffixCredits[i] = suffixCredits[i + 1] + credits[i];
+  }
+
+  let bestMask = -1;
+  let bestGpa4 = -Infinity;
+  let bestPts10 = -Infinity;
+  let bestCredits = Infinity;
+
+  function dfs(idx, mask, subCredits, subPts4, subPts10) {
+    if (subCredits + suffixCredits[idx] < requiredCredits) return;
+
+    if (idx === n) {
+      const totalCredits = baseCredits + subCredits;
+      const gpa4 = (basePoints4 + subPts4) / totalCredits;
+      const gpaBetter = gpa4 > bestGpa4 + 1e-12;
+      const gpaTie = Math.abs(gpa4 - bestGpa4) <= 1e-12;
+      const pts10Better = subPts10 > bestPts10 + 1e-12;
+      const pts10Tie = Math.abs(subPts10 - bestPts10) <= 1e-12;
+
+      if (
+        bestMask === -1 ||
+        gpaBetter ||
+        (gpaTie && pts10Better) ||
+        (gpaTie && pts10Tie && subCredits < bestCredits)
+      ) {
+        bestMask = mask;
+        bestGpa4 = gpa4;
+        bestPts10 = subPts10;
+        bestCredits = subCredits;
+      }
+      return;
+    }
+
+    dfs(
+      idx + 1,
+      mask | (1 << idx),
+      subCredits + credits[idx],
+      subPts4 + pts4[idx],
+      subPts10 + pts10[idx]
+    );
+    dfs(idx + 1, mask, subCredits, subPts4, subPts10);
+  }
+
+  dfs(0, 0, 0, 0, 0);
+
+  const picked = [];
+  if (bestMask >= 0) {
+    for (let i = 0; i < n; i++) {
+      if (bestMask & (1 << i)) picked.push(courses[i]);
+    }
+  }
+  return picked;
+}
+
+function selectSurplusElectiveExclusions(dedupedCourses, ctdtBlocks) {
+  const blocks = Array.isArray(ctdtBlocks) ? ctdtBlocks : [];
+  if (blocks.length === 0) {
+    return { excludedCodes: new Set(), excludedCourses: [], excludedCredits: 0 };
+  }
+
+  const requiredCodes = new Set();
+  for (const block of blocks) {
+    if (!block?.isRequired) continue;
+    for (const c of Array.isArray(block?.courses) ? block.courses : []) {
+      const code = String(c?.maMonHoc || "").trim().toUpperCase();
+      if (code) requiredCodes.add(code);
+    }
+  }
+
+  const byCode = new Map(dedupedCourses.map((c) => [c.maMonHoc, c]));
+  const assignedElectiveCodes = new Set();
+  const overflowingBlocks = [];
+  const overflowingCodes = new Set();
+
+  for (const block of blocks) {
+    const reqCredits = Number(block?.requiredCredits);
+    if (block?.isRequired || !Number.isFinite(reqCredits) || reqCredits <= 0) continue;
+
+    const exclusivePassed = [];
+    let passedSum = 0;
+    const seenInBlock = new Set();
+
+    for (const raw of Array.isArray(block?.courses) ? block.courses : []) {
+      const code = String(raw?.maMonHoc || "").trim().toUpperCase();
+      if (!code || seenInBlock.has(code)) continue;
+      seenInBlock.add(code);
+      if (requiredCodes.has(code) || assignedElectiveCodes.has(code)) continue;
+      assignedElectiveCodes.add(code);
+
+      const course = byCode.get(code);
+      if (!course || !isCoursePassed(course, { isGraduation: course.requiresMinC })) continue;
+      exclusivePassed.push(course);
+      passedSum += course.soTinChi;
+    }
+
+    if (passedSum > reqCredits) {
+      overflowingBlocks.push({ requiredCredits: reqCredits, courses: exclusivePassed });
+      for (const c of exclusivePassed) overflowingCodes.add(c.maMonHoc);
+    }
+  }
+
+  if (overflowingBlocks.length === 0) {
+    return { excludedCodes: new Set(), excludedCourses: [], excludedCredits: 0 };
+  }
+
+  let baseCredits = 0;
+  let basePoints4 = 0;
+  for (const c of dedupedCourses) {
+    if (overflowingCodes.has(c.maMonHoc)) continue;
+    baseCredits += c.soTinChi;
+    basePoints4 += c.gpa4 * c.soTinChi;
+  }
+
+  const excludedCodes = new Set();
+  const excludedCourses = [];
+  let excludedCredits = 0;
+
+  for (const { requiredCredits, courses } of overflowingBlocks) {
+    const picked = pickOptimalElectiveSubset(courses, requiredCredits, baseCredits, basePoints4);
+    const pickedCodes = new Set(picked.map((c) => c.maMonHoc));
+
+    for (const c of picked) {
+      baseCredits += c.soTinChi;
+      basePoints4 += c.gpa4 * c.soTinChi;
+    }
+    for (const c of courses) {
+      if (!pickedCodes.has(c.maMonHoc)) {
+        excludedCodes.add(c.maMonHoc);
+        excludedCourses.push(c);
+        excludedCredits += c.soTinChi;
+      }
+    }
+  }
+
+  return { excludedCodes, excludedCourses, excludedCredits };
 }
 
 export function deduplicateCourses(rows, { electiveOnlyCodes } = {}) {
@@ -265,6 +425,17 @@ export function calculateExactGpa(
     { electiveOnlyCodes }
   );
 
+  const annotatedDeduped = deduped.map((c) => ({
+    ...c,
+    requiresMinC: isGraduationCourse(c, ctdtBlocks),
+  }));
+
+  const {
+    excludedCodes: excludedSurplusCodes,
+    excludedCourses: excludedSurplusElectiveCourses,
+    excludedCredits: excludedSurplusElectiveCredits,
+  } = selectSurplusElectiveExclusions(annotatedDeduped, ctdtBlocks);
+
   const exemptSeen = new Set();
   let exemptCredits = 0;
   for (const row of baseRows) {
@@ -280,9 +451,10 @@ export function calculateExactGpa(
   let totalGradePoints4 = 0;
   let totalWeighted10 = 0;
 
-  for (const c of deduped) {
+  for (const c of annotatedDeduped) {
+    if (excludedSurplusCodes.has(c.maMonHoc)) continue;
     gradedCredits += c.soTinChi;
-    if (c.diemChu !== "F" && c.gpa4 > 0) {
+    if (isCoursePassed(c, { isGraduation: c.requiresMinC })) {
       passedGradedCredits += c.soTinChi;
     }
     totalGradePoints4 += c.gpa4 * c.soTinChi;
@@ -320,7 +492,9 @@ export function calculateExactGpa(
     failedElectiveCredits,
     retakeRatio: roundTo(retakeRatio, 4),
     exceedsRetakeLimit: retakeRatio > RETAKE_DEMOTION_RATIO,
-    dedupedCourses: deduped,
+    dedupedCourses: annotatedDeduped,
+    excludedSurplusElectiveCourses,
+    excludedSurplusElectiveCredits,
     mergedEarlyCount,
     mergedEarlyCredits,
   };
