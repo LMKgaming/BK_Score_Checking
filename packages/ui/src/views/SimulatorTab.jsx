@@ -1,16 +1,29 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   HCMUT_CURRICULUM_CATALOG_URL,
   LETTER_OPTIONS,
   LETTER_TO_GPA4,
   buildAutoPlannedCourses,
+  evaluateRoadmapScenario,
   rankRetakeCandidates,
   simulateScenario,
 } from "@bksc/core";
-import { EASE_OUT, NumberTicker } from "../components/MotionPrimitives.jsx";
+import { EASE_OUT, NumberTicker, SPRING_PILL } from "../components/MotionPrimitives.jsx";
 import { DataTable } from "../components/DataTable.jsx";
 import { GradeChip } from "../components/VisualWidgets.jsx";
+import {
+  MAX_SCENARIOS,
+  ScenarioComparison,
+  createDefaultTuitionConfig,
+  createEmptyScenario,
+  getLegacyStorageKey,
+  getScenariosStorageKey,
+  loadScenariosState,
+  saveScenariosState,
+} from "../components/ScenarioComparison.jsx";
+import { RoadmapPanel } from "../components/RoadmapPanel.jsx";
+import { RetakeOptimizer } from "../components/RetakeOptimizer.jsx";
 import {
   IconChevronDown,
   IconDownload,
@@ -21,23 +34,11 @@ import {
   IconUpload,
 } from "../components/Icons.jsx";
 
-function getStorageKey(studentId) {
-  return `bksc_simulator_scenario_v2_${studentId || "anon"}`;
-}
-
-function loadSavedScenario(storageKey) {
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return { plannedCourses: [], retakeOverrides: [] };
-    const parsed = JSON.parse(raw);
-    return {
-      plannedCourses: Array.isArray(parsed?.plannedCourses) ? parsed.plannedCourses : [],
-      retakeOverrides: Array.isArray(parsed?.retakeOverrides) ? parsed.retakeOverrides : [],
-    };
-  } catch {
-    return { plannedCourses: [], retakeOverrides: [] };
-  }
-}
+const SUB_VIEWS = [
+  { id: "flat", label: "Danh sách môn" },
+  { id: "roadmap", label: "Lộ trình học kỳ" },
+  { id: "optimizer", label: "Tối ưu cải thiện" },
+];
 
 function pickStickyMilestone(predictions) {
   if (!Array.isArray(predictions) || predictions.length === 0) return null;
@@ -59,24 +60,116 @@ function pickStickyMilestone(predictions) {
   return { primary: exc, secondary: null, mode: "impossible" };
 }
 
-export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlocks }) {
-  const storageKey = getStorageKey(studentId);
-  const initial = useMemo(() => loadSavedScenario(storageKey), [storageKey]);
-  const [plannedCourses, setPlannedCourses] = useState(initial.plannedCourses);
-  const [retakeOverrides, setRetakeOverrides] = useState(initial.retakeOverrides);
+function makeScenarioId() {
+  return `sc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function SimulatorTab({
+  studentId = "anon",
+  profile,
+  baseSummary,
+  ctdtBlocks,
+  currentSemesterCode = "20261",
+  transcriptCourses = [],
+  onProjectedTrendChange,
+}) {
+  const [scenariosState, setScenariosState] = useState(() =>
+    loadScenariosState(studentId, profile)
+  );
+  const [subView, setSubView] = useState("flat");
   const [statusMsg, setStatusMsg] = useState("");
   const [defaultLetter, setDefaultLetter] = useState("A");
   const [selectedBlockId, setSelectedBlockId] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const fileInputRef = useRef(null);
+  const lastTrendKeyRef = useRef("");
+
+  const { activeId, baselineId, scenarios } = scenariosState;
+  const activeScenario = useMemo(
+    () => scenarios.find((s) => s.id === activeId) || scenarios[0],
+    [scenarios, activeId]
+  );
+
+  const plannedCourses = activeScenario.plannedCourses;
+  const retakeOverrides = activeScenario.retakeOverrides;
+  const activeIsRoadmap =
+    activeScenario.mode === "roadmap" || activeScenario.semesters.length > 0;
+
+  const updateActiveScenario = (updater) => {
+    setScenariosState((prev) => ({
+      ...prev,
+      scenarios: prev.scenarios.map((s) =>
+        s.id === prev.activeId ? updater(s) : s
+      ),
+    }));
+  };
+
+  const evaluatedEntries = useMemo(() => {
+    return scenarios.map((sc) => {
+      const isRoadmap = sc.mode === "roadmap" || sc.semesters.length > 0;
+      if (isRoadmap) {
+        const roadmapEval = evaluateRoadmapScenario({
+          baseSummary,
+          profile,
+          ctdtBlocks,
+          transcriptCourses,
+          currentSemesterCode,
+          semesters: sc.semesters,
+          tuitionConfig: sc.tuitionConfig,
+        });
+        return { id: sc.id, name: sc.name, isRoadmap: true, evaluated: roadmapEval, flatSim: null };
+      }
+      const flatSim = simulateScenario(
+        baseSummary.dedupedCourses,
+        { plannedCourses: sc.plannedCourses, retakeOverrides: sc.retakeOverrides },
+        baseSummary.requiredCredits,
+        baseSummary.exemptCredits,
+        baseSummary.retakeCredits,
+        baseSummary.improvementCredits || 0
+      );
+      return {
+        id: sc.id,
+        name: sc.name,
+        isRoadmap: false,
+        flatSim,
+        evaluated: {
+          finalSummary: flatSim.summary,
+          totalTuition: 0,
+          endSemesterCode: null,
+          totalMainSemestersProjected: 0,
+          semestersDelta: 0,
+          hasRuleViolations: Boolean(flatSim.summary.exceedsRetakeLimit),
+          predictions: flatSim.predictions,
+          projectedTrendPoints: [],
+        },
+      };
+    });
+  }, [scenarios, baseSummary, profile, ctdtBlocks, transcriptCourses, currentSemesterCode]);
+
+  const activeEntry = useMemo(
+    () => evaluatedEntries.find((e) => e.id === activeScenario.id) || evaluatedEntries[0],
+    [evaluatedEntries, activeScenario.id]
+  );
+
+  const projectedTrendPoints = useMemo(
+    () =>
+      activeEntry?.isRoadmap ? activeEntry.evaluated.projectedTrendPoints || [] : [],
+    [activeEntry]
+  );
+
+  useEffect(() => {
+    if (typeof onProjectedTrendChange !== "function") return;
+    const key = JSON.stringify(projectedTrendPoints);
+    if (key === lastTrendKeyRef.current) return;
+    lastTrendKeyRef.current = key;
+    onProjectedTrendChange(projectedTrendPoints);
+  }, [projectedTrendPoints, onProjectedTrendChange]);
 
   const failedCourseCodes = useMemo(() => {
     const set = new Set();
     for (const c of baseSummary.dedupedCourses || []) {
-      if (c.diemChu === "F" || c.gpa4 === 0 || c.hasFailedAttempt) {
-        if (c.diemChu === "F" || c.gpa4 === 0) {
-          set.add(String(c.maMonHoc || "").toUpperCase());
-        }
+      if (c.diemChu === "F" || c.gpa4 === 0) {
+        set.add(String(c.maMonHoc || "").toUpperCase());
       }
     }
     return set;
@@ -121,39 +214,34 @@ export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlo
     [ctdtBlocks]
   );
 
-  const sim = useMemo(
-    () =>
-      simulateScenario(
-        baseSummary.dedupedCourses,
-        { plannedCourses, retakeOverrides },
-        baseSummary.requiredCredits,
-        baseSummary.exemptCredits,
-        baseSummary.retakeCredits,
-        baseSummary.improvementCredits || 0
-      ),
-    [baseSummary, plannedCourses, retakeOverrides]
-  );
-
   const overrideMap = useMemo(() => {
     const m = new Map();
     for (const r of retakeOverrides) m.set(r.maMonHoc, r.targetLetter);
     return m;
   }, [retakeOverrides]);
 
+  const displaySummary = activeEntry?.evaluated?.finalSummary || baseSummary;
+  const displayPredictions = activeEntry?.evaluated?.predictions || [];
+  const deltaGpa4 =
+    (Number(displaySummary.gpa4Exact) || 0) - (Number(baseSummary?.gpa4Exact) || 0);
+
   const addPlanned = ({ code = "", blockId = "", name = "", credits = 4, letter = defaultLetter } = {}) => {
     const normCode = String(code || "").toUpperCase();
     if (normCode && plannedCodeSet.has(normCode)) return;
-    setPlannedCourses((prev) => [
-      ...prev,
-      {
-        id: `plan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        code: normCode,
-        blockId: String(blockId || ""),
-        name,
-        credits,
-        letter,
-      },
-    ]);
+    updateActiveScenario((sc) => ({
+      ...sc,
+      plannedCourses: [
+        ...sc.plannedCourses,
+        {
+          id: `plan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          code: normCode,
+          blockId: String(blockId || ""),
+          name,
+          credits,
+          letter,
+        },
+      ],
+    }));
   };
 
   const handleAutoFill = (blockId = null) => {
@@ -171,35 +259,121 @@ export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlo
       );
       return;
     }
-    setPlannedCourses((prev) => [...prev, ...additions]);
+    updateActiveScenario((sc) => ({
+      ...sc,
+      plannedCourses: [...sc.plannedCourses, ...additions],
+    }));
     const addedCredits = additions.reduce((sum, x) => sum + (Number(x.credits) || 0), 0);
     setStatusMsg(`Đã tự động thêm ${additions.length} mục · ${addedCredits} TC mức điểm ${defaultLetter}.`);
   };
 
   const updatePlanned = (id, patch) => {
-    setPlannedCourses((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+    updateActiveScenario((sc) => ({
+      ...sc,
+      plannedCourses: sc.plannedCourses.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }));
   };
 
   const removePlanned = (id) => {
-    setPlannedCourses((prev) => prev.filter((p) => p.id !== id));
+    updateActiveScenario((sc) => ({
+      ...sc,
+      plannedCourses: sc.plannedCourses.filter((p) => p.id !== id),
+    }));
   };
 
   const toggleRetake = (course, enabled) => {
-    setRetakeOverrides((prev) => {
-      const rest = prev.filter((r) => r.maMonHoc !== course.maMonHoc);
-      return enabled ? [...rest, { maMonHoc: course.maMonHoc, targetLetter: defaultLetter === "F" ? "A" : defaultLetter }] : rest;
+    updateActiveScenario((sc) => {
+      const rest = sc.retakeOverrides.filter((r) => r.maMonHoc !== course.maMonHoc);
+      return {
+        ...sc,
+        retakeOverrides: enabled
+          ? [...rest, { maMonHoc: course.maMonHoc, targetLetter: defaultLetter === "F" ? "A" : defaultLetter }]
+          : rest,
+      };
     });
   };
 
   const updateRetakeTarget = (maMonHoc, targetLetter) => {
-    setRetakeOverrides((prev) =>
-      prev.map((r) => (r.maMonHoc === maMonHoc ? { ...r, targetLetter } : r))
+    updateActiveScenario((sc) => ({
+      ...sc,
+      retakeOverrides: sc.retakeOverrides.map((r) =>
+        r.maMonHoc === maMonHoc ? { ...r, targetLetter } : r
+      ),
+    }));
+  };
+
+  const handleApplyRetakes = (selectedCourses) => {
+    if (!Array.isArray(selectedCourses) || selectedCourses.length === 0) return;
+    updateActiveScenario((sc) => {
+      const map = new Map(sc.retakeOverrides.map((r) => [r.maMonHoc, r.targetLetter]));
+      for (const c of selectedCourses) {
+        map.set(c.maMonHoc, c.targetLetter);
+      }
+      return {
+        ...sc,
+        retakeOverrides: [...map.entries()].map(([maMonHoc, targetLetter]) => ({
+          maMonHoc,
+          targetLetter,
+        })),
+      };
+    });
+    setStatusMsg(
+      `Đã áp dụng ${selectedCourses.length} môn cải thiện vào kịch bản "${activeScenario.name}".`
     );
+  };
+
+  const handleCreateScenario = () => {
+    setScenariosState((prev) => {
+      if (prev.scenarios.length >= MAX_SCENARIOS) return prev;
+      const nextNum = prev.scenarios.length + 1;
+      const created = createEmptyScenario(makeScenarioId(), `Kịch bản ${nextNum}`, profile);
+      return {
+        ...prev,
+        activeId: created.id,
+        scenarios: [...prev.scenarios, created],
+      };
+    });
+  };
+
+  const handleDuplicateScenario = () => {
+    setScenariosState((prev) => {
+      if (prev.scenarios.length >= MAX_SCENARIOS) return prev;
+      const current = prev.scenarios.find((s) => s.id === prev.activeId) || prev.scenarios[0];
+      const copy = {
+        ...JSON.parse(JSON.stringify(current)),
+        id: makeScenarioId(),
+        name: `${current.name || "Kịch bản"} (bản sao)`,
+      };
+      return {
+        ...prev,
+        activeId: copy.id,
+        scenarios: [...prev.scenarios, copy],
+      };
+    });
+  };
+
+  const handleRenameScenario = (id, name) => {
+    setScenariosState((prev) => ({
+      ...prev,
+      scenarios: prev.scenarios.map((s) => (s.id === id ? { ...s, name } : s)),
+    }));
+  };
+
+  const handleDeleteScenario = () => {
+    setScenariosState((prev) => {
+      if (prev.scenarios.length <= 1) return prev;
+      const remaining = prev.scenarios.filter((s) => s.id !== prev.activeId);
+      const nextActive = remaining[0].id;
+      const nextBaseline = remaining.some((s) => s.id === prev.baselineId)
+        ? prev.baselineId
+        : remaining[0].id;
+      return { activeId: nextActive, baselineId: nextBaseline, scenarios: remaining };
+    });
   };
 
   const handleSave = () => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify({ plannedCourses, retakeOverrides }));
+      saveScenariosState(studentId, scenariosState);
       setStatusMsg("Đã lưu kịch bản riêng cho tài khoản này.");
     } catch {
       setStatusMsg("Không thể lưu trên trình duyệt này.");
@@ -207,19 +381,34 @@ export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlo
   };
 
   const handleReset = () => {
-    setPlannedCourses([]);
-    setRetakeOverrides([]);
+    const resetSc = createEmptyScenario(activeScenario.id, activeScenario.name, profile);
+    const nextState = {
+      ...scenariosState,
+      scenarios: scenariosState.scenarios.map((s) => (s.id === activeScenario.id ? resetSc : s)),
+    };
+    setScenariosState(nextState);
     try {
-      localStorage.removeItem(storageKey);
+      if (nextState.scenarios.length <= 1) {
+        localStorage.removeItem(getScenariosStorageKey(studentId));
+        localStorage.removeItem(getLegacyStorageKey(studentId));
+      } else {
+        saveScenariosState(studentId, nextState);
+      }
     } catch {}
     setStatusMsg("Đã đặt lại kịch bản.");
   };
 
   const handleExport = () => {
-    const blob = new Blob(
-      [JSON.stringify({ studentId, plannedCourses, retakeOverrides }, null, 2)],
-      { type: "application/json" }
-    );
+    const payload = {
+      version: 3,
+      studentId,
+      activeId,
+      baselineId,
+      scenarios,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -233,8 +422,35 @@ export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlo
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text());
-      setPlannedCourses(Array.isArray(parsed?.plannedCourses) ? parsed.plannedCourses : []);
-      setRetakeOverrides(Array.isArray(parsed?.retakeOverrides) ? parsed.retakeOverrides : []);
+      if (Array.isArray(parsed?.scenarios) && parsed.scenarios.length > 0) {
+        const defaultCfg = createDefaultTuitionConfig(profile);
+        const imported = parsed.scenarios.slice(0, MAX_SCENARIOS).map((s, idx) => ({
+          id: String(s?.id || `sc_imp_${idx + 1}`),
+          name: String(s?.name || `Kịch bản ${idx + 1}`),
+          mode: s?.mode === "roadmap" ? "roadmap" : "flat",
+          plannedCourses: Array.isArray(s?.plannedCourses) ? s.plannedCourses : [],
+          retakeOverrides: Array.isArray(s?.retakeOverrides) ? s.retakeOverrides : [],
+          semesters: Array.isArray(s?.semesters) ? s.semesters : [],
+          tuitionConfig:
+            s?.tuitionConfig && typeof s.tuitionConfig === "object"
+              ? { ...defaultCfg, ...s.tuitionConfig }
+              : defaultCfg,
+        }));
+        const nextActive = imported.some((s) => s.id === parsed.activeId)
+          ? parsed.activeId
+          : imported[0].id;
+        const nextBase = imported.some((s) => s.id === parsed.baselineId)
+          ? parsed.baselineId
+          : imported[0].id;
+        setScenariosState({ activeId: nextActive, baselineId: nextBase, scenarios: imported });
+      } else {
+        updateActiveScenario((sc) => ({
+          ...sc,
+          mode: "flat",
+          plannedCourses: Array.isArray(parsed?.plannedCourses) ? parsed.plannedCourses : [],
+          retakeOverrides: Array.isArray(parsed?.retakeOverrides) ? parsed.retakeOverrides : [],
+        }));
+      }
       setStatusMsg("Đã mở kịch bản từ tệp.");
     } catch {
       setStatusMsg("Tệp không hợp lệ.");
@@ -242,8 +458,8 @@ export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlo
     event.target.value = "";
   };
 
-  const milestone = pickStickyMilestone(sim.predictions);
-  const deltaSign = sim.deltaGpa4 >= 0 ? "+" : "";
+  const milestone = pickStickyMilestone(displayPredictions);
+  const deltaSign = deltaGpa4 >= 0 ? "+" : "";
 
   const retakeColumns = [
     {
@@ -330,6 +546,47 @@ export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlo
     },
   ];
 
+  const fileActions = (
+    <div className="row" style={{ gap: "0.3rem" }}>
+      <button
+        type="button"
+        className="btn btn-sm"
+        title="Lưu kịch bản trên trình duyệt này"
+        onClick={handleSave}
+      >
+        <IconSave size={14} />
+        Lưu tạm
+      </button>
+      <button type="button" className="btn btn-sm btn-quiet" onClick={handleExport}>
+        <IconDownload size={14} />
+        Xuất JSON
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm btn-quiet"
+        onClick={() => fileInputRef.current?.click()}
+      >
+        <IconUpload size={14} />
+        Nhập JSON
+      </button>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/json"
+        hidden
+        onChange={handleImport}
+      />
+      <button
+        type="button"
+        className="btn btn-sm btn-quiet btn-danger-text"
+        onClick={handleReset}
+      >
+        <IconRotateCcw size={14} />
+        Đặt lại
+      </button>
+    </div>
+  );
+
   return (
     <div className="stack">
       <div className="sim-bar stack" style={{ gap: "0.5rem" }}>
@@ -338,28 +595,28 @@ export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlo
             <div className="ledger-label">GPA dự kiến</div>
             <div className="row" style={{ alignItems: "baseline", gap: "0.5rem" }}>
               <strong className="ledger-num tabular" style={{ fontSize: "1.65rem" }}>
-                <NumberTicker value={sim.summary.gpa4Exact} decimals={4} />
+                <NumberTicker value={displaySummary.gpa4Exact} decimals={4} />
               </strong>
-              <span className={`pill ${sim.deltaGpa4 >= 0 ? "pill-success" : "pill-danger"} tabular`}>
+              <span className={`pill ${deltaGpa4 >= 0 ? "pill-success" : "pill-danger"} tabular`}>
                 {deltaSign}
-                {sim.deltaGpa4.toFixed(4)}
+                {deltaGpa4.toFixed(4)}
               </span>
-              <span className="muted tabular">Xét TN: {sim.summary.gpa4Round2.toFixed(2)}</span>
+              <span className="muted tabular">Xét TN: {displaySummary.gpa4Round2.toFixed(2)}</span>
             </div>
           </div>
 
           <div className="sim-meta-stack">
             <span className="muted tabular">
-              {sim.summary.earnedCredits}/{sim.summary.requiredCredits} TC · Học lại{" "}
-              {(sim.summary.retakeRatio * 100).toFixed(1)}%
-              {(sim.summary.improvementCredits || 0) > 0 &&
-                ` · Cải thiện ${sim.summary.improvementCredits} TC`}
+              {displaySummary.earnedCredits}/{displaySummary.requiredCredits} TC · Học lại{" "}
+              {(displaySummary.retakeRatio * 100).toFixed(1)}%
+              {(displaySummary.improvementCredits || 0) > 0 &&
+                ` · Cải thiện ${displaySummary.improvementCredits} TC`}
             </span>
             {milestone?.primary && (
               <span
                 className={`status-inline ${
                   milestone.mode === "achieved"
-                    ? sim.summary.exceedsRetakeLimit
+                    ? displaySummary.exceedsRetakeLimit
                       ? "status-warn"
                       : "status-success"
                     : milestone.mode === "achievable"
@@ -370,7 +627,7 @@ export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlo
                 <span className="status-dot" aria-hidden="true" />
                 {milestone.primary.name}:{" "}
                 {milestone.mode === "achieved"
-                  ? sim.summary.exceedsRetakeLimit
+                  ? displaySummary.exceedsRetakeLimit
                     ? "Đạt GPA nhưng vượt 5% học lại, có nguy cơ hạ bậc"
                     : `Đạt mốc ${milestone.primary.displayThreshold.toFixed(2)}`
                   : milestone.mode === "achievable"
@@ -386,10 +643,10 @@ export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlo
           </div>
         </div>
 
-        {sim.summary.exceedsRetakeLimit && (
+        {displaySummary.exceedsRetakeLimit && (
           <div className="sim-bar-warn" role="alert">
-            Kịch bản này có <strong>{sim.summary.retakeCredits} TC</strong> học lại môn không đạt,
-            chiếm {(sim.summary.retakeRatio * 100).toFixed(1)}% vượt trần 5% — có nguy cơ bị hạ bậc
+            Kịch bản này có <strong>{displaySummary.retakeCredits} TC</strong> học lại môn không đạt,
+            chiếm {(displaySummary.retakeRatio * 100).toFixed(1)}% vượt trần 5% — có nguy cơ bị hạ bậc
             tốt nghiệp.
           </div>
         )}
@@ -397,233 +654,89 @@ export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlo
 
       {statusMsg && <div className="notice notice-info">{statusMsg}</div>}
 
-      <div className="grid-simulator">
-        <section className="panel stack">
-        <div className="row-between">
-          <div>
-            <h2 className="row" style={{ margin: 0, fontSize: "0.96rem", gap: "0.45rem" }}>
-              <span>Môn sắp học</span>
-              <span className="count-pill mono">{plannedCourses.length}</span>
-            </h2>
-            {(profile?.programName || profile?.applyYear) && (
-              <p className="section-sub" style={{ marginTop: "0.15rem" }}>
-                {profile.programName || "Chương trình đào tạo"}
-                {profile.applyYear ? ` · Khóa ${profile.applyYear}` : ""} ·{" "}
-                <a href={HCMUT_CURRICULUM_CATALOG_URL} target="_blank" rel="noreferrer">
-                  Danh mục CTĐT ĐHBK
-                </a>
-              </p>
-            )}
-          </div>
-          <div className="row" style={{ gap: "0.3rem" }}>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => addPlanned()}>
-              <IconPlus size={14} />
-              Thêm môn
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              title="Lưu kịch bản trên trình duyệt này"
-              onClick={handleSave}
-            >
-              <IconSave size={14} />
-              Lưu tạm
-            </button>
-            <button type="button" className="btn btn-sm btn-quiet" onClick={handleExport}>
-              <IconDownload size={14} />
-              Xuất JSON
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm btn-quiet"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <IconUpload size={14} />
-              Nhập JSON
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json"
-              hidden
-              onChange={handleImport}
-            />
-            <button
-              type="button"
-              className="btn btn-sm btn-quiet btn-danger-text"
-              onClick={handleReset}
-            >
-              <IconRotateCcw size={14} />
-              Đặt lại
-            </button>
-          </div>
-        </div>
+      <ScenarioComparison
+        scenarios={scenarios}
+        activeId={activeScenario.id}
+        baselineId={baselineId}
+        evaluatedList={evaluatedEntries}
+        onSelectScenario={(id) => setScenariosState((prev) => ({ ...prev, activeId: id }))}
+        onCreateScenario={handleCreateScenario}
+        onDuplicateScenario={handleDuplicateScenario}
+        onRenameScenario={handleRenameScenario}
+        onDeleteScenario={handleDeleteScenario}
+        onChangeBaseline={(id) => setScenariosState((prev) => ({ ...prev, baselineId: id }))}
+        extraActions={fileActions}
+      />
 
-        {allUnfinishedBlocks.length > 0 && (
-          <div className="ctdt-picker">
+      <div className="row-between sim-subnav-row">
+        <div className="segmented" role="group" aria-label="Chế độ mô phỏng">
+          {SUB_VIEWS.map((view) => {
+            const active = subView === view.id;
+            return (
+              <button
+                key={view.id}
+                type="button"
+                className="seg-btn"
+                aria-pressed={active}
+                onClick={() => setSubView(view.id)}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="sim-subview-pill"
+                    className="seg-pill-bg"
+                    transition={SPRING_PILL}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="seg-label">{view.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {subView === "flat" && (
+        <div className="grid-simulator">
+          <section className="panel stack">
             <div className="row-between">
-              <div className="row" style={{ gap: "0.4rem" }}>
-                <label htmlFor="sim-default-letter" className="muted">
-                  Điểm mặc định
-                </label>
-                <select
-                  id="sim-default-letter"
-                  className="bk-select bk-select-sm"
-                  style={{ inlineSize: "76px" }}
-                  value={defaultLetter}
-                  onChange={(e) => setDefaultLetter(e.target.value)}
-                >
-                  {LETTER_OPTIONS.filter((l) => l !== "F").map((l) => (
-                    <option key={l} value={l}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => handleAutoFill(null)}
-                >
-                  Điền tự động môn còn thiếu
+              <div>
+                <h2 className="row" style={{ margin: 0, fontSize: "0.96rem", gap: "0.45rem" }}>
+                  <span>Môn sắp học</span>
+                  <span className="count-pill mono">{plannedCourses.length}</span>
+                </h2>
+                {(profile?.programName || profile?.applyYear) && (
+                  <p className="section-sub" style={{ marginTop: "0.15rem" }}>
+                    {profile.programName || "Chương trình đào tạo"}
+                    {profile.applyYear ? ` · Khóa ${profile.applyYear}` : ""} ·{" "}
+                    <a href={HCMUT_CURRICULUM_CATALOG_URL} target="_blank" rel="noreferrer">
+                      Danh mục CTĐT ĐHBK
+                    </a>
+                  </p>
+                )}
+              </div>
+              <div className="row" style={{ gap: "0.3rem" }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => addPlanned()}>
+                  <IconPlus size={14} />
+                  Thêm môn
                 </button>
               </div>
-
-              <div className="row" style={{ gap: "0.4rem", flex: "1 1 220px", justifyContent: "flex-end" }}>
-                <select
-                  className="bk-select bk-select-sm"
-                  style={{ inlineSize: "auto", maxInlineSize: "230px" }}
-                  aria-label="Lọc khối kiến thức"
-                  value={selectedBlockId}
-                  onChange={(e) => setSelectedBlockId(e.target.value)}
-                >
-                  <option value="ALL">Tất cả khối chưa hoàn thành</option>
-                  {allUnfinishedBlocks.map((b) => (
-                    <option key={b.id} value={String(b.id)}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  className="input input-sm"
-                  style={{ inlineSize: "145px" }}
-                  type="search"
-                  aria-label="Tìm môn chưa học"
-                  placeholder="Tìm mã/tên môn"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
             </div>
 
-            <div className="stack" style={{ gap: "0.5rem" }}>
-              {unfinishedBlocks.map((b) => (
-                <details key={b.id} className="block-disclosure" open={unfinishedBlocks.length <= 2}>
-                  <summary>
-                    <span>
-                      {b.name}{" "}
-                      <span className="muted tabular">
-                        · {b.earnedCredits}/{b.requiredCredits} TC · thiếu {b.missing} TC
-                      </span>
-                    </span>
-                    <IconChevronDown size={15} className="disclosure-chevron" />
-                  </summary>
-                  <div className="block-disclosure-body stack" style={{ gap: "0.5rem" }}>
-                    <div className="row" style={{ gap: "0.35rem" }}>
-                      {b.missing > 0 && (
-                        <button
-                          type="button"
-                          className="chip-btn"
-                          onClick={() => handleAutoFill(b.id)}
-                        >
-                          + Điền đủ {b.missing} TC
-                        </button>
-                      )}
-                      {b.eligibleCourses.map((c) => {
-                        const code = String(c.maMonHoc || "").toUpperCase();
-                        const added = plannedCodeSet.has(code);
-                        return (
-                          <button
-                            key={code}
-                            type="button"
-                            className="chip-btn"
-                            disabled={added}
-                            onClick={() =>
-                              addPlanned({
-                                code,
-                                blockId: b.id,
-                                name: `${code} ${c.tenMonHoc}`,
-                                credits: c.soTinChi,
-                                letter: defaultLetter,
-                              })
-                            }
-                          >
-                            {added ? "✓" : "+"} {code} · {c.soTinChi} TC
-                          </button>
-                        );
-                      })}
-                      {b.eligibleCourses.length === 0 && (
-                        <span className="muted">Không có môn lẻ phù hợp bộ lọc.</span>
-                      )}
-                    </div>
-                  </div>
-                </details>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {plannedCourses.length === 0 ? (
-          <p className="muted" style={{ margin: 0 }}>
-            Chưa có môn dự kiến. Bấm “Điền tự động môn còn thiếu” hoặc chọn từng môn theo ngành của bạn.
-          </p>
-        ) : (
-          <div>
-            <div className="sim-course-head" aria-hidden="true">
-              <span>Tên môn học</span>
-              <span>TC</span>
-              <span>Điểm</span>
-              <span />
-            </div>
-            <div className="sim-course-list">
-              <AnimatePresence initial={false}>
-                {plannedCourses.map((p) => (
-                  <motion.div
-                    key={p.id}
-                    layout
-                    initial={{ opacity: 0, y: -6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.2, ease: EASE_OUT }}
-                    className="sim-course-row"
-                  >
-                    <input
-                      className="input input-sm"
-                      style={{ flex: "1 1 180px" }}
-                      aria-label="Tên môn dự kiến"
-                      placeholder="VD: Đồ án tốt nghiệp"
-                      value={p.name}
-                      onChange={(e) => updatePlanned(p.id, { name: e.target.value })}
-                    />
-                    <input
-                      className="input input-sm tabular"
-                      style={{ inlineSize: "70px" }}
-                      type="number"
-                      min="1"
-                      max="60"
-                      aria-label="Số tín chỉ"
-                      value={p.credits}
-                      onChange={(e) =>
-                        updatePlanned(p.id, { credits: Math.max(1, Number(e.target.value) || 1) })
-                      }
-                    />
+            {allUnfinishedBlocks.length > 0 && (
+              <div className="ctdt-picker">
+                <div className="row-between">
+                  <div className="row" style={{ gap: "0.4rem" }}>
+                    <label htmlFor="sim-default-letter" className="muted">
+                      Điểm mặc định
+                    </label>
                     <select
+                      id="sim-default-letter"
                       className="bk-select bk-select-sm"
                       style={{ inlineSize: "76px" }}
-                      aria-label="Điểm chữ dự kiến"
-                      value={p.letter}
-                      onChange={(e) => updatePlanned(p.id, { letter: e.target.value })}
+                      value={defaultLetter}
+                      onChange={(e) => setDefaultLetter(e.target.value)}
                     >
-                      {LETTER_OPTIONS.map((l) => (
+                      {LETTER_OPTIONS.filter((l) => l !== "F").map((l) => (
                         <option key={l} value={l}>
                           {l}
                         </option>
@@ -631,36 +744,221 @@ export function SimulatorTab({ studentId = "anon", profile, baseSummary, ctdtBlo
                     </select>
                     <button
                       type="button"
-                      className="icon-btn icon-btn-danger"
-                      aria-label="Xóa môn"
-                      onClick={() => removePlanned(p.id)}
+                      className="btn btn-sm"
+                      onClick={() => handleAutoFill(null)}
                     >
-                      <IconTrash size={15} />
+                      Điền tự động môn còn thiếu
                     </button>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </div>
-          </div>
-        )}
-      </section>
+                  </div>
 
-      <section className="panel stack">
-        <div className="section-head" style={{ marginBlockEnd: 0 }}>
-          <h2>Cải thiện &amp; học lại môn cũ</h2>
-          <p className="section-sub">
-            Học cải thiện môn đã đạt không tính vào ngưỡng 5%. Từ HK 263, điểm lần cuối sẽ thay điểm cũ kể cả khi thấp hơn.
-          </p>
+                  <div className="row" style={{ gap: "0.4rem", flex: "1 1 220px", justifyContent: "flex-end" }}>
+                    <select
+                      className="bk-select bk-select-sm"
+                      style={{ inlineSize: "auto", maxInlineSize: "230px" }}
+                      aria-label="Lọc khối kiến thức"
+                      value={selectedBlockId}
+                      onChange={(e) => setSelectedBlockId(e.target.value)}
+                    >
+                      <option value="ALL">Tất cả khối chưa hoàn thành</option>
+                      {allUnfinishedBlocks.map((b) => (
+                        <option key={b.id} value={String(b.id)}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="input input-sm"
+                      style={{ inlineSize: "145px" }}
+                      type="search"
+                      aria-label="Tìm môn chưa học"
+                      placeholder="Tìm mã/tên môn"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="stack" style={{ gap: "0.5rem" }}>
+                  {unfinishedBlocks.map((b) => (
+                    <details key={b.id} className="block-disclosure" open={unfinishedBlocks.length <= 2}>
+                      <summary>
+                        <span>
+                          {b.name}{" "}
+                          <span className="muted tabular">
+                            · {b.earnedCredits}/{b.requiredCredits} TC · thiếu {b.missing} TC
+                          </span>
+                        </span>
+                        <IconChevronDown size={15} className="disclosure-chevron" />
+                      </summary>
+                      <div className="block-disclosure-body stack" style={{ gap: "0.5rem" }}>
+                        <div className="row" style={{ gap: "0.35rem" }}>
+                          {b.missing > 0 && (
+                            <button
+                              type="button"
+                              className="chip-btn"
+                              onClick={() => handleAutoFill(b.id)}
+                            >
+                              + Điền đủ {b.missing} TC
+                            </button>
+                          )}
+                          {b.eligibleCourses.map((c) => {
+                            const code = String(c.maMonHoc || "").toUpperCase();
+                            const added = plannedCodeSet.has(code);
+                            return (
+                              <button
+                                key={code}
+                                type="button"
+                                className="chip-btn"
+                                disabled={added}
+                                onClick={() =>
+                                  addPlanned({
+                                    code,
+                                    blockId: b.id,
+                                    name: `${code} ${c.tenMonHoc}`,
+                                    credits: c.soTinChi,
+                                    letter: defaultLetter,
+                                  })
+                                }
+                              >
+                                {added ? "✓" : "+"} {code} · {c.soTinChi} TC
+                              </button>
+                            );
+                          })}
+                          {b.eligibleCourses.length === 0 && (
+                            <span className="muted">Không có môn lẻ phù hợp bộ lọc.</span>
+                          )}
+                        </div>
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {plannedCourses.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>
+                Chưa có môn dự kiến. Bấm “Điền tự động môn còn thiếu” hoặc chọn từng môn theo ngành của bạn.
+              </p>
+            ) : (
+              <div>
+                <div className="sim-course-head" aria-hidden="true">
+                  <span>Tên môn học</span>
+                  <span>TC</span>
+                  <span>Điểm</span>
+                  <span />
+                </div>
+                <div className="sim-course-list">
+                  <AnimatePresence initial={false}>
+                    {plannedCourses.map((p) => (
+                      <motion.div
+                        key={p.id}
+                        layout
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.2, ease: EASE_OUT }}
+                        className="sim-course-row"
+                      >
+                        <input
+                          className="input input-sm"
+                          style={{ flex: "1 1 180px" }}
+                          aria-label="Tên môn dự kiến"
+                          placeholder="VD: Đồ án tốt nghiệp"
+                          value={p.name}
+                          onChange={(e) => updatePlanned(p.id, { name: e.target.value })}
+                        />
+                        <input
+                          className="input input-sm tabular"
+                          style={{ inlineSize: "70px" }}
+                          type="number"
+                          min="1"
+                          max="60"
+                          aria-label="Số tín chỉ"
+                          value={p.credits}
+                          onChange={(e) =>
+                            updatePlanned(p.id, { credits: Math.max(1, Number(e.target.value) || 1) })
+                          }
+                        />
+                        <select
+                          className="bk-select bk-select-sm"
+                          style={{ inlineSize: "76px" }}
+                          aria-label="Điểm chữ dự kiến"
+                          value={p.letter}
+                          onChange={(e) => updatePlanned(p.id, { letter: e.target.value })}
+                        >
+                          {LETTER_OPTIONS.map((l) => (
+                            <option key={l} value={l}>
+                              {l}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-danger"
+                          aria-label="Xóa môn"
+                          onClick={() => removePlanned(p.id)}
+                        >
+                          <IconTrash size={15} />
+                        </button>
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="panel stack">
+            <div className="section-head" style={{ marginBlockEnd: 0 }}>
+              <h2>Cải thiện &amp; học lại môn cũ</h2>
+              <p className="section-sub">
+                Học cải thiện môn đã đạt không tính vào ngưỡng 5%. Từ HK 263, điểm lần cuối sẽ thay điểm cũ kể cả khi thấp hơn.
+              </p>
+            </div>
+            <DataTable
+              caption="Danh sách môn có thể cải thiện hoặc học lại"
+              columns={retakeColumns}
+              rows={candidates}
+              getRowKey={(item) => item.course.maMonHoc}
+              emptyText="Tất cả môn đều đã đạt A/A+."
+            />
+          </section>
         </div>
-        <DataTable
-          caption="Danh sách môn có thể cải thiện hoặc học lại"
-          columns={retakeColumns}
-          rows={candidates}
-          getRowKey={(item) => item.course.maMonHoc}
-          emptyText="Tất cả môn đều đã đạt A/A+."
+      )}
+
+      {subView === "roadmap" && (
+        <RoadmapPanel
+          profile={profile}
+          baseSummary={baseSummary}
+          ctdtBlocks={ctdtBlocks}
+          currentSemesterCode={currentSemesterCode}
+          semesters={activeScenario.semesters}
+          tuitionConfig={activeScenario.tuitionConfig}
+          evaluation={activeIsRoadmap ? activeEntry?.evaluated : null}
+          defaultLetter={defaultLetter}
+          onChangeDefaultLetter={setDefaultLetter}
+          onChangeTuitionConfig={(nextCfg) =>
+            updateActiveScenario((sc) => ({ ...sc, tuitionConfig: nextCfg }))
+          }
+          onChangeSemesters={(nextSems, opts) =>
+            updateActiveScenario((sc) => ({
+              ...sc,
+              mode: opts?.mode || (nextSems.length > 0 ? "roadmap" : "flat"),
+              semesters: nextSems,
+            }))
+          }
+          onNotify={setStatusMsg}
         />
-      </section>
-      </div>
+      )}
+
+      {subView === "optimizer" && (
+        <RetakeOptimizer
+          baseSummary={baseSummary}
+          tuitionConfig={activeScenario.tuitionConfig}
+          roadmapEvaluation={activeIsRoadmap ? activeEntry?.evaluated : null}
+          onApplyRetakes={handleApplyRetakes}
+        />
+      )}
     </div>
   );
 }

@@ -44,6 +44,7 @@ export function OverviewTab({
   predictions,
   mergeEarlyEnabled,
   scholarshipSemesters = [],
+  projectedSemesters = [],
 }) {
   const hasGraded = (Number(summary.gradedCredits) || 0) > 0;
   const standing = getCurrentStanding(summary.gpa4Round2, summary.gradedCredits);
@@ -283,7 +284,10 @@ export function OverviewTab({
               <h2>Xu hướng GPA</h2>
               <p className="section-sub">Học kỳ &amp; tích lũy</p>
             </div>
-            <GpaTrendChart semesters={scholarshipSemesters} />
+            <GpaTrendChart
+              semesters={scholarshipSemesters}
+              projectedSemesters={projectedSemesters}
+            />
           </section>
 
           <section className="bento-card">
