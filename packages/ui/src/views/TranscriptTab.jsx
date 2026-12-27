@@ -1,6 +1,12 @@
 import React, { useMemo, useState } from "react";
 import { motion } from "motion/react";
-import { calculateSemesterSummary, parseSemesterNumeric } from "@bksc/core";
+import {
+  calculateBlockGpas,
+  calculateMajorGpa,
+  calculateSemesterSummary,
+  deduplicateCourses,
+  parseSemesterNumeric,
+} from "@bksc/core";
 import { EASE_OUT, SPRING_PILL } from "../components/MotionPrimitives.jsx";
 import { DataTable } from "../components/DataTable.jsx";
 import { GradeChip } from "../components/VisualWidgets.jsx";
@@ -75,6 +81,7 @@ function getStandingPillClass(standing) {
 
 export function TranscriptTab({
   transcriptCourses,
+  dedupedCourses,
   ctdtBlocks,
   outsideCtdt,
   defaultSemester,
@@ -91,6 +98,7 @@ export function TranscriptTab({
   const [courseSearch, setCourseSearch] = useState("");
   const [blockFilter, setBlockFilter] = useState("ALL");
   const [selectedBlockId, setSelectedBlockId] = useState(null);
+  const [majorBlockSelection, setMajorBlockSelection] = useState(null);
 
   const defaultSem5 = toSem5(defaultSemester || "261");
 
@@ -187,6 +195,57 @@ export function TranscriptTab({
       })
       .map((x) => x.c);
   }, [mergedCourses, semFilter, courseSearch]);
+
+  const effectiveDedupedCourses = useMemo(() => {
+    if (Array.isArray(dedupedCourses)) return dedupedCourses;
+    return deduplicateCourses(transcriptCourses).deduped;
+  }, [dedupedCourses, transcriptCourses]);
+
+  const blockGpas = useMemo(
+    () => calculateBlockGpas(ctdtBlocks, effectiveDedupedCourses),
+    [ctdtBlocks, effectiveDedupedCourses]
+  );
+
+  const blockGpaById = useMemo(
+    () => new Map(blockGpas.map((b) => [b.id, b])),
+    [blockGpas]
+  );
+
+  const gradedBlockGpas = useMemo(
+    () => blockGpas.filter((b) => b.gradedCredits > 0),
+    [blockGpas]
+  );
+
+  const defaultMajorBlockIds = useMemo(() => {
+    const majorDefaults = gradedBlockGpas
+      .filter((b) => b.isMajorDefault)
+      .map((b) => b.id);
+    if (majorDefaults.length > 0) return majorDefaults;
+    return gradedBlockGpas.map((b) => b.id);
+  }, [gradedBlockGpas]);
+
+  const validGradedBlockIdSet = useMemo(
+    () => new Set(gradedBlockGpas.map((b) => b.id)),
+    [gradedBlockGpas]
+  );
+
+  const activeMajorBlockIds = useMemo(() => {
+    const base = majorBlockSelection === null ? defaultMajorBlockIds : majorBlockSelection;
+    return base.filter((id) => validGradedBlockIdSet.has(id));
+  }, [majorBlockSelection, defaultMajorBlockIds, validGradedBlockIdSet]);
+
+  const majorGpa = useMemo(
+    () => calculateMajorGpa(ctdtBlocks, effectiveDedupedCourses, activeMajorBlockIds),
+    [ctdtBlocks, effectiveDedupedCourses, activeMajorBlockIds]
+  );
+
+  const toggleMajorBlock = (blockId) => {
+    const id = String(blockId);
+    setMajorBlockSelection((prev) => {
+      const base = prev === null ? defaultMajorBlockIds : prev;
+      return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+    });
+  };
 
   const filteredBlocks = useMemo(() => {
     const list = Array.isArray(ctdtBlocks) ? ctdtBlocks : [];
@@ -495,6 +554,61 @@ export function TranscriptTab({
             </select>
           </div>
 
+          {totalBlockCount > 0 && (
+            <div className="major-gpa-bar" role="region" aria-label="Major GPA">
+              <div className="major-gpa-head">
+                <div className="major-gpa-score-group">
+                  <span className="sem-summary-label">Major GPA</span>
+                  <div className="major-gpa-metrics">
+                    <strong className="major-gpa-score mono tabular">
+                      {majorGpa.gpa4Exact.toFixed(4)}
+                    </strong>
+                    <span className="muted mono tabular">
+                      Xét: {majorGpa.gpa4Round2.toFixed(2)}
+                    </span>
+                    <span className="muted mono tabular">
+                      Hệ 10: {majorGpa.gpa10Exact.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+                <span className="muted tabular">
+                  {majorGpa.gradedCredits} TC · {majorGpa.courseCount} môn
+                </span>
+              </div>
+
+              {gradedBlockGpas.length > 0 ? (
+                <>
+                  <div className="major-gpa-chips" role="group" aria-label="Chọn khối tính Major GPA">
+                    {gradedBlockGpas.map((b) => {
+                      const pressed = activeMajorBlockIds.includes(b.id);
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          className="chip-btn"
+                          aria-pressed={pressed}
+                          onClick={() => toggleMajorBlock(b.id)}
+                        >
+                          <span>{b.name}</span>
+                          <span className="mono tabular">{b.gpa4Round2.toFixed(2)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {activeMajorBlockIds.length === 0 && (
+                    <p className="muted" style={{ margin: 0 }}>
+                      Chọn ít nhất một khối kiến thức để tính Major GPA.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="muted" style={{ margin: 0 }}>
+                  Chưa có khối kiến thức nào có môn tính điểm.
+                </p>
+              )}
+            </div>
+          )}
+
           {filteredBlocks.length === 0 ? (
             <p className="muted" style={{ margin: 0 }}>
               Không có khối kiến thức phù hợp.
@@ -509,6 +623,7 @@ export function TranscriptTab({
                     const missing = Math.max(0, required - earned);
                     const pct = required > 0 ? Math.min(100, Math.round((earned / required) * 100)) : 0;
                     const isSelected = activeBlock && String(activeBlock.id) === String(b.id);
+                    const blockGpa = blockGpaById.get(String(b.id));
 
                     return (
                       <button
@@ -542,7 +657,14 @@ export function TranscriptTab({
                               Thiếu {missing} TC
                             </span>
                           )}
-                          <span className="muted mono">{pct}%</span>
+                          <div className="ctdt-block-meta-right">
+                            {blockGpa?.gradedCredits > 0 && (
+                              <span className="ctdt-block-gpa mono tabular">
+                                GPA {blockGpa.gpa4Round2.toFixed(2)}
+                              </span>
+                            )}
+                            <span className="muted mono">{pct}%</span>
+                          </div>
                         </div>
                       </button>
                     );
@@ -555,6 +677,7 @@ export function TranscriptTab({
                 const required = Number(activeBlock.requiredCredits) || 0;
                 const missing = Math.max(0, required - earned);
                 const pct = required > 0 ? Math.min(100, Math.round((earned / required) * 100)) : 0;
+                const activeBlockGpa = blockGpaById.get(String(activeBlock.id));
 
                 return (
                   <div className="ctdt-detail-panel">
@@ -590,6 +713,16 @@ export function TranscriptTab({
                             )}
                           </div>
                         </div>
+                        {activeBlockGpa?.gradedCredits > 0 && (
+                          <div className="ctdt-detail-gpa">
+                            <strong className="mono tabular">
+                              GPA {activeBlockGpa.gpa4Exact.toFixed(4)}
+                            </strong>
+                            <span className="muted mono tabular">
+                              Hệ 10: {activeBlockGpa.gpa10Exact.toFixed(2)}
+                            </span>
+                          </div>
+                        )}
                         <div className="ctdt-mini-bar ctdt-detail-bar" aria-hidden="true">
                           <span
                             className={`ctdt-mini-fill ${activeBlock.completed ? "bg-success" : "bg-accent"}`}

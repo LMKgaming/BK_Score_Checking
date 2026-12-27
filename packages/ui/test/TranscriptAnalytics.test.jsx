@@ -180,3 +180,165 @@ describe("TranscriptTab semester summary bar", () => {
     expect(within(barAfter).getByText("Chưa đủ 14 TC tính điểm (8 TC)")).toBeInTheDocument();
   });
 });
+
+describe("TranscriptTab block GPAs and Major GPA calculator", () => {
+  const MULTI_BLOCKS = [
+    {
+      id: "gen",
+      name: "Đại cương",
+      groupType: "Bắt buộc",
+      completed: true,
+      requiredCredits: 4,
+      earnedCredits: 4,
+      courses: [
+        { maMonHoc: "CO2011", tenMonHoc: "Mô hình hóa toán học", soTinChi: 3, diemSo: 8.2, diemChu: "B+", passed: true },
+      ],
+    },
+    {
+      id: "core",
+      name: "Cơ sở ngành",
+      groupType: "Bắt buộc",
+      completed: false,
+      requiredCredits: 14,
+      earnedCredits: 8,
+      courses: [
+        { maMonHoc: "CO2003", tenMonHoc: "Cấu trúc dữ liệu", soTinChi: 4, diemSo: 9.0, diemChu: "A", passed: true },
+        { maMonHoc: "CO2013", tenMonHoc: "Hệ cơ sở dữ liệu", soTinChi: 4, diemSo: 7.5, diemChu: "B", passed: true },
+      ],
+    },
+    {
+      id: "spec",
+      name: "Chuyên ngành",
+      groupType: "Bắt buộc",
+      completed: false,
+      requiredCredits: 12,
+      earnedCredits: 8,
+      courses: [
+        { maMonHoc: "CO2013", tenMonHoc: "Hệ cơ sở dữ liệu", soTinChi: 4, diemSo: 7.5, diemChu: "B", passed: true },
+        { maMonHoc: "CO3005", tenMonHoc: "Nguyên lý ngôn ngữ lập trình", soTinChi: 4, diemSo: 8.5, diemChu: "A", passed: true },
+        { maMonHoc: "CO3001", tenMonHoc: "Công nghệ phần mềm", soTinChi: 3, diemSo: 3.0, diemChu: "F", passed: false },
+      ],
+    },
+    {
+      id: "empty_block",
+      name: "Tốt nghiệp",
+      groupType: "Bắt buộc",
+      completed: false,
+      requiredCredits: 10,
+      earnedCredits: 0,
+      courses: [],
+    },
+  ];
+
+  const DEDUPED = [
+    { maMonHoc: "CO2011", tenMonHoc: "Mô hình hóa toán học", soTinChi: 3, diemSo: 8.2, diemChu: "B+", gpa4: 3.5 },
+    { maMonHoc: "CO2003", tenMonHoc: "Cấu trúc dữ liệu", soTinChi: 4, diemSo: 9.0, diemChu: "A", gpa4: 4.0 },
+    { maMonHoc: "CO2013", tenMonHoc: "Hệ cơ sở dữ liệu", soTinChi: 4, diemSo: 7.5, diemChu: "B", gpa4: 3.0 },
+    { maMonHoc: "CO3005", tenMonHoc: "Nguyên lý ngôn ngữ lập trình", soTinChi: 4, diemSo: 8.5, diemChu: "A", gpa4: 4.0 },
+    { maMonHoc: "CO3001", tenMonHoc: "Công nghệ phần mềm", soTinChi: 3, diemSo: 3.0, diemChu: "F", gpa4: 0.0 },
+  ];
+
+  it("renders block GPAs in sidebar and detail header, defaults Major GPA to major blocks, updates live on toggle, and has zero details elements", () => {
+    const { container } = render(
+      <TranscriptTab
+        transcriptCourses={SAMPLE_COURSES}
+        dedupedCourses={DEDUPED}
+        ctdtBlocks={MULTI_BLOCKS}
+        outsideCtdt={[]}
+        defaultSemester="261"
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Chương trình học$/i }));
+
+    // CRITICAL: ZERO <details> elements and ZERO emoji pictographs
+    expect(container.querySelector("details")).toBeNull();
+    expect(/\p{Extended_Pictographic}/u.test(container.textContent || "")).toBe(false);
+
+    // Default Major GPA = core + spec deduplicated:
+    // CO2003 (4, 4.0, 9.0), CO2013 (4, 3.0, 7.5), CO3005 (4, 4.0, 8.5), CO3001 (3, 0.0, 3.0)
+    // gradedCredits = 15, pts4 = 16 + 12 + 16 + 0 = 44 -> 2.9333 (Xét: 2.93)
+    // pts10 = 36 + 30 + 34 + 9 = 109 -> 7.2667 (Hệ 10: 7.27)
+    const majorBar = container.querySelector(".major-gpa-bar");
+    expect(majorBar).not.toBeNull();
+    expect(within(majorBar).getByText("Major GPA")).toBeInTheDocument();
+    expect(within(majorBar).getByText("2.9333")).toBeInTheDocument();
+    expect(within(majorBar).getByText("Xét: 2.93")).toBeInTheDocument();
+    expect(within(majorBar).getByText("Hệ 10: 7.27")).toBeInTheDocument();
+    expect(within(majorBar).getByText("15 TC · 4 môn")).toBeInTheDocument();
+
+    // Only blocks with gradedCredits > 0 appear as chips; empty_block is excluded
+    const genChip = within(majorBar).getByRole("button", { name: /Đại cương/i });
+    const coreChip = within(majorBar).getByRole("button", { name: /Cơ sở ngành/i });
+    const specChip = within(majorBar).getByRole("button", { name: /Chuyên ngành/i });
+    expect(within(majorBar).queryByRole("button", { name: /Tốt nghiệp/i })).toBeNull();
+    expect(genChip).toHaveAttribute("aria-pressed", "false");
+    expect(coreChip).toHaveAttribute("aria-pressed", "true");
+    expect(specChip).toHaveAttribute("aria-pressed", "true");
+
+    // Sidebar block buttons show rounded 2-dec GPA when gradedCredits > 0
+    const sidebar = container.querySelector(".ctdt-block-list");
+    expect(within(within(sidebar).getByRole("button", { name: /Đại cương/i })).getByText("GPA 3.50")).toBeInTheDocument();
+    expect(within(within(sidebar).getByRole("button", { name: /Cơ sở ngành/i })).getByText("GPA 3.50")).toBeInTheDocument();
+    expect(within(within(sidebar).getByRole("button", { name: /Chuyên ngành/i })).getByText("GPA 2.55")).toBeInTheDocument();
+    expect(within(within(sidebar).getByRole("button", { name: /Tốt nghiệp/i })).queryByText(/GPA /)).toBeNull();
+
+    // Detail header shows 4-dec GPA and 2-dec Hệ 10 for active block (Đại cương initially)
+    const detailHead = container.querySelector(".ctdt-detail-head");
+    expect(within(detailHead).getByText("GPA 3.5000")).toBeInTheDocument();
+    expect(within(detailHead).getByText("Hệ 10: 8.20")).toBeInTheDocument();
+
+    // Switch active block to Chuyên ngành: (4*3.0 + 4*4.0 + 3*0.0)/11 = 28/11 = 2.5455, Hệ 10: (30+34+9)/11 = 6.6364 -> 6.64
+    fireEvent.click(within(sidebar).getByRole("button", { name: /Chuyên ngành/i }));
+    const updatedHead = container.querySelector(".ctdt-detail-head");
+    expect(within(updatedHead).getByText("GPA 2.5455")).toBeInTheDocument();
+    expect(within(updatedHead).getByText("Hệ 10: 6.64")).toBeInTheDocument();
+
+    // Toggle off Chuyên ngành chip -> Major GPA becomes Cơ sở ngành only (8 TC, 2 môn, 3.5000, Hệ 10: 8.25)
+    fireEvent.click(specChip);
+    expect(specChip).toHaveAttribute("aria-pressed", "false");
+    expect(within(majorBar).getByText("3.5000")).toBeInTheDocument();
+    expect(within(majorBar).getByText("Xét: 3.50")).toBeInTheDocument();
+    expect(within(majorBar).getByText("Hệ 10: 8.25")).toBeInTheDocument();
+    expect(within(majorBar).getByText("8 TC · 2 môn")).toBeInTheDocument();
+
+    // Toggle on Đại cương chip -> core + gen (11 TC, 3 môn, (16+12+10.5)/11 = 3.5000, Hệ 10: (36+30+24.6)/11 = 8.2364 -> 8.24)
+    fireEvent.click(genChip);
+    expect(genChip).toHaveAttribute("aria-pressed", "true");
+    expect(within(majorBar).getByText("Hệ 10: 8.24")).toBeInTheDocument();
+    expect(within(majorBar).getByText("11 TC · 3 môn")).toBeInTheDocument();
+
+    // Still ZERO <details> elements
+    expect(container.querySelector("details")).toBeNull();
+  });
+
+  it("falls back to deduplicateCourses(transcriptCourses) when dedupedCourses prop is omitted and handles no matching major defaults", () => {
+    const { container } = render(
+      <TranscriptTab
+        transcriptCourses={SAMPLE_COURSES}
+        ctdtBlocks={[
+          {
+            id: "gen_only",
+            name: "Đại cương",
+            groupType: "Bắt buộc",
+            completed: false,
+            requiredCredits: 10,
+            earnedCredits: 4,
+            courses: [{ maMonHoc: "CO2003", tenMonHoc: "Cấu trúc dữ liệu", soTinChi: 4, diemSo: 9.0, diemChu: "A", passed: true }],
+          },
+        ]}
+        outsideCtdt={[]}
+        defaultSemester="261"
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Chương trình học$/i }));
+    const majorBar = container.querySelector(".major-gpa-bar");
+    expect(majorBar).not.toBeNull();
+    // Falls back to all blocks with gradedCredits > 0 (gen_only)
+    expect(within(majorBar).getByRole("button", { name: /Đại cương/i })).toHaveAttribute("aria-pressed", "true");
+    expect(within(majorBar).getByText("4.0000")).toBeInTheDocument();
+    expect(within(majorBar).getByText("4 TC · 1 môn")).toBeInTheDocument();
+    expect(container.querySelector("details")).toBeNull();
+  });
+});

@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   calculateExactGpa,
+  calculateBlockGpas,
+  calculateMajorGpa,
   calculateSemesterSummary,
   normalizeEarlyGrades,
   score10ToLetter,
@@ -635,5 +637,221 @@ describe("calculateSemesterSummary", () => {
     expect(borderKha.standing).toBe("Khá");
     expect(borderKha.kkhtAcademic.eligible).toBe(true);
     expect(borderKha.kkhtAcademic.tier).toBe("Khá");
+  });
+});
+
+describe("calculateBlockGpas and calculateMajorGpa", () => {
+  const dedupedCourses = [
+    { maMonHoc: "MT1003", tenMonHoc: "Giải tích 1", soTinChi: 4, diemSo: 8.0, diemChu: "B+", gpa4: 3.5 },
+    { maMonHoc: "CO2003", tenMonHoc: "Cấu trúc dữ liệu", soTinChi: 4, diemSo: 9.0, diemChu: "A", gpa4: 4.0 },
+    { maMonHoc: "CO2013", tenMonHoc: "Cơ sở dữ liệu", soTinChi: 4, diemSo: 7.5, diemChu: "B", gpa4: 3.0 },
+    { maMonHoc: "CO3001", tenMonHoc: "Công nghệ phần mềm", soTinChi: 3, diemSo: 8.5, diemChu: "A", gpa4: 4.0 },
+    { maMonHoc: "CO3005", tenMonHoc: "Nguyên lý NNLT", soTinChi: 4, diemSo: 6.0, diemChu: "C", gpa4: 2.0 },
+    { maMonHoc: "IM1021", tenMonHoc: "Khởi nghiệp", soTinChi: 3, diemSo: 9.2, diemChu: "A", gpa4: 4.0 },
+    { maMonHoc: "LA1003", tenMonHoc: "Anh văn 1", soTinChi: 2, diemSo: 12, diemChu: "MT" },
+    { maMonHoc: "PE1017", tenMonHoc: "Cầu lông", soTinChi: 0, diemSo: 8.0, diemChu: "B+", gpa4: 3.5 },
+    { maMonHoc: "EE1003", tenMonHoc: "Điểm đặc biệt", soTinChi: 3, diemSo: 13, diemChu: "A" },
+  ];
+
+  const ctdtBlocks = [
+    {
+      id: "gen",
+      name: "Kiến thức giáo dục đại cương",
+      groupType: "Bắt buộc",
+      earnedCredits: 4,
+      requiredCredits: 30,
+      courses: [
+        { maMonHoc: "mt1003" },
+        { maMonHoc: "LA1003" },
+        { maMonHoc: "PE1017" },
+        { maMonHoc: "EE1003" },
+      ],
+    },
+    {
+      id: "core",
+      name: "Cơ sở ngành",
+      groupType: "Bắt buộc",
+      earnedCredits: 8,
+      requiredCredits: 16,
+      courses: [
+        { maMonHoc: "CO2003" },
+        { maMonHoc: " co2003 " }, // duplicate within same block
+        { maMonHoc: "CO2013" },
+      ],
+    },
+    {
+      id: "spec",
+      name: "Chuyên ngành",
+      groupType: "Tự chọn",
+      earnedCredits: 7,
+      requiredCredits: 15,
+      courses: [
+        { maMonHoc: "CO2013" }, // overlaps with core block
+        { maMonHoc: "CO3001" },
+        { maMonHoc: "CO3005" },
+      ],
+    },
+    {
+      id: "outside_major",
+      name: "Kiến thức ngoài ngành",
+      groupType: "Tự chọn",
+      earnedCredits: 3,
+      requiredCredits: 6,
+      courses: [{ maMonHoc: "IM1021" }],
+    },
+    {
+      id: "gen_core_mix",
+      name: "Đại cương cơ sở ngành",
+      earnedCredits: 0,
+      requiredCredits: 4,
+      courses: [{ maMonHoc: "MT1003" }],
+    },
+    {
+      id: "major_plain",
+      name: "Kiến thức ngành",
+      earnedCredits: 0,
+      requiredCredits: 9,
+      courses: [{ maMonHoc: "UNTAKEN1" }],
+    },
+    {
+      id: "grad",
+      name: "Tốt nghiệp",
+      groupType: "Bắt buộc",
+      earnedCredits: 0,
+      requiredCredits: 10,
+      courses: [],
+    },
+    {
+      id: "nganh_alt",
+      name: "Ngành KHMT",
+      earnedCredits: 0,
+      requiredCredits: 6,
+      courses: [],
+    },
+  ];
+
+  it("calculates per-block GPAs, deduplicates codes within a block, and detects isMajorDefault", () => {
+    const res = calculateBlockGpas(ctdtBlocks, dedupedCourses);
+    expect(res).toHaveLength(ctdtBlocks.length);
+
+    const byId = new Map(res.map((b) => [b.id, b]));
+
+    expect(byId.get("gen")).toEqual({
+      id: "gen",
+      name: "Kiến thức giáo dục đại cương",
+      groupType: "Bắt buộc",
+      gradedCredits: 4,
+      earnedCredits: 4,
+      requiredCredits: 30,
+      gpa4Exact: 3.5,
+      gpa4Round2: 3.5,
+      gpa10Exact: 8.0,
+      courseCount: 1,
+      isMajorDefault: false,
+    });
+
+    // core: CO2003 (4 TC, 4.0, 9.0) + CO2013 (4 TC, 3.0, 7.5) -> deduplicated = 8 TC, 3.5, 8.25
+    expect(byId.get("core")).toEqual({
+      id: "core",
+      name: "Cơ sở ngành",
+      groupType: "Bắt buộc",
+      gradedCredits: 8,
+      earnedCredits: 8,
+      requiredCredits: 16,
+      gpa4Exact: 3.5,
+      gpa4Round2: 3.5,
+      gpa10Exact: 8.25,
+      courseCount: 2,
+      isMajorDefault: true,
+    });
+
+    // spec: CO2013 (4 TC, 3.0, 7.5) + CO3001 (3 TC, 4.0, 8.5) + CO3005 (4 TC, 2.0, 6.0) -> 11 TC
+    // pts4 = 12 + 12 + 8 = 32 -> 32/11 = 2.9091 (2.91); pts10 = 30 + 25.5 + 24 = 79.5 -> 7.2273
+    expect(byId.get("spec")).toEqual({
+      id: "spec",
+      name: "Chuyên ngành",
+      groupType: "Tự chọn",
+      gradedCredits: 11,
+      earnedCredits: 7,
+      requiredCredits: 15,
+      gpa4Exact: 2.9091,
+      gpa4Round2: 2.91,
+      gpa10Exact: 7.2273,
+      courseCount: 3,
+      isMajorDefault: true,
+    });
+
+    // Excludes dai cuong & ngoai nganh even if they contain nganh / co so nganh
+    expect(byId.get("outside_major").isMajorDefault).toBe(false);
+    expect(byId.get("gen_core_mix").isMajorDefault).toBe(false);
+    expect(byId.get("major_plain").isMajorDefault).toBe(true);
+    expect(byId.get("nganh_alt").isMajorDefault).toBe(true);
+
+    // Block with no graded courses returns zeros safely
+    expect(byId.get("grad")).toEqual({
+      id: "grad",
+      name: "Tốt nghiệp",
+      groupType: "Bắt buộc",
+      gradedCredits: 0,
+      earnedCredits: 0,
+      requiredCredits: 10,
+      gpa4Exact: 0,
+      gpa4Round2: 0,
+      gpa10Exact: 0,
+      courseCount: 0,
+      isMajorDefault: false,
+    });
+  });
+
+  it("handles raw transcript rows with valid diemChu in LETTER_TO_GPA4 without gpa4 field", () => {
+    const res = calculateBlockGpas(
+      [{ id: "raw", name: "Cơ sở ngành", courses: [{ maMonHoc: "CS1" }, { maMonHoc: "CS2" }] }],
+      [
+        { maMonHoc: "CS1", soTinChi: 3, diemSo: 8.6, diemChu: "A" },
+        { maMonHoc: "CS2", soTinChi: 3, diemChu: "B" },
+      ]
+    );
+    expect(res[0].gradedCredits).toBe(6);
+    expect(res[0].courseCount).toBe(2);
+    expect(res[0].gpa4Exact).toBe(3.5);
+    expect(res[0].gpa10Exact).toBe(8.6);
+  });
+
+  it("calculates Major GPA with cross-block course deduplication and handles empty selection", () => {
+    const empty = calculateMajorGpa(ctdtBlocks, dedupedCourses, []);
+    expect(empty).toEqual({
+      gpa4Exact: 0,
+      gpa4Round2: 0,
+      gpa10Exact: 0,
+      gpa10Round2: 0,
+      gradedCredits: 0,
+      courseCount: 0,
+      selectedCount: 0,
+    });
+
+    // core + spec share CO2013 -> unique: CO2003 (4, 4.0, 9.0), CO2013 (4, 3.0, 7.5), CO3001 (3, 4.0, 8.5), CO3005 (4, 2.0, 6.0)
+    // credits = 15; pts4 = 16 + 12 + 12 + 8 = 48 -> 3.2000; pts10 = 36 + 30 + 25.5 + 24 = 115.5 -> 7.7000
+    const major = calculateMajorGpa(ctdtBlocks, dedupedCourses, ["core", "spec", "core"]);
+    expect(major).toEqual({
+      gpa4Exact: 3.2,
+      gpa4Round2: 3.2,
+      gpa10Exact: 7.7,
+      gpa10Round2: 7.7,
+      gradedCredits: 15,
+      courseCount: 4,
+      selectedCount: 2,
+    });
+
+    // Adding gen adds MT1003 (4, 3.5, 8.0) -> 19 TC, pts4 = 62 -> 3.2632 (3.26), pts10 = 147.5 -> 7.7632 (7.76)
+    const withGen = calculateMajorGpa(ctdtBlocks, dedupedCourses, ["core", "spec", "gen"]);
+    expect(withGen).toEqual({
+      gpa4Exact: 3.2632,
+      gpa4Round2: 3.26,
+      gpa10Exact: 7.7632,
+      gpa10Round2: 7.76,
+      gradedCredits: 19,
+      courseCount: 5,
+      selectedCount: 3,
+    });
   });
 });

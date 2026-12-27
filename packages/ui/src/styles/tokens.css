@@ -1677,6 +1677,56 @@ h3 {
   line-height: 1.35;
 }
 
+/* Major GPA Bar (Curriculum Progress) */
+.major-gpa-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.78rem 0.95rem;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--surface-alt) 52%, var(--surface));
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent);
+}
+
+.major-gpa-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+}
+
+.major-gpa-score-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  min-inline-size: 0;
+}
+
+.major-gpa-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+}
+
+.major-gpa-score {
+  font-size: 1.08rem;
+  line-height: 1.25;
+}
+
+.major-gpa-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.major-gpa-chips .chip-btn .mono {
+  font-size: 0.74rem;
+  opacity: 0.85;
+}
+
 /* Curriculum Progress Master-Detail Layout */
 .ctdt-layout {
   display: grid;
@@ -1760,6 +1810,27 @@ h3 {
   align-items: center;
   gap: 0.4rem;
   font-size: 0.76rem;
+}
+
+.ctdt-block-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  white-space: nowrap;
+}
+
+.ctdt-block-gpa {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.ctdt-detail-gpa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  font-size: 0.84rem;
 }
 
 .ctdt-detail-panel {
@@ -1974,6 +2045,13 @@ h3 {
   background: var(--info-bg);
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.chip-btn[aria-pressed="true"] {
+  background: var(--info-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .chip-btn:disabled {
@@ -3035,5 +3113,13 @@ h3 {
 
   .scenario-header-actions {
     inline-size: 100%;
+  }
+
+  .major-gpa-bar {
+    padding: 0.68rem 0.78rem;
+  }
+
+  .major-gpa-head {
+    align-items: flex-start;
   }
 }

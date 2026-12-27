@@ -1,4 +1,4 @@
-import { isCoursePassed, isGraduationCourse } from "./academicRules.js";
+import { isCoursePassed, isGraduationCourse, normalizeVi } from "./academicRules.js";
 import {
   LATEST_ATTEMPT_POLICY_SEMESTER,
   LETTER_TO_GPA4,
@@ -640,5 +640,157 @@ export function calculateSemesterSummary(courses, semesterCode) {
       hasBelow5,
       gpa4Round2
     ),
+  };
+}
+
+const MAJOR_INCLUDE_RE = /(co so nganh|chuyen nganh|kien thuc nganh|nganh)/;
+const MAJOR_EXCLUDE_RE = /(dai cuong|ngoai nganh)/;
+
+function buildDedupedCourseMap(dedupedCourses) {
+  const map = new Map();
+  for (const course of Array.isArray(dedupedCourses) ? dedupedCourses : []) {
+    const code = String(course?.maMonHoc || "").trim().toUpperCase();
+    if (!code) continue;
+    map.set(code, course);
+  }
+  return map;
+}
+
+function extractCourseGpaValues(course) {
+  if (!course || typeof course !== "object") return null;
+  const credits = Number(course.soTinChi);
+  if (!Number.isFinite(credits) || credits <= 0) return null;
+
+  const letter = String(course.diemChu || "").trim().toUpperCase();
+  const hasFiniteGpa4 = typeof course.gpa4 === "number" && Number.isFinite(course.gpa4);
+  if (!hasFiniteGpa4 && !(letter in LETTER_TO_GPA4)) return null;
+
+  const rawScore = course.diemSo;
+  const score =
+    rawScore !== null && rawScore !== undefined && rawScore !== ""
+      ? Number(rawScore)
+      : Number.NaN;
+
+  if (!hasFiniteGpa4 && Number.isFinite(score) && !isGpaEligibleCourse(course)) {
+    return null;
+  }
+
+  return {
+    credits,
+    gpa4: hasFiniteGpa4 ? course.gpa4 : LETTER_TO_GPA4[letter],
+    score: Number.isFinite(score) && score >= 0 && score <= 10 ? score : null,
+  };
+}
+
+function summarizeGradedCourses(courses) {
+  let gradedCredits = 0;
+  let totalPoints4 = 0;
+  let totalWeighted10 = 0;
+  let weighted10Credits = 0;
+  let courseCount = 0;
+
+  for (const course of courses) {
+    const vals = extractCourseGpaValues(course);
+    if (!vals) continue;
+    gradedCredits += vals.credits;
+    totalPoints4 += vals.gpa4 * vals.credits;
+    if (vals.score !== null) {
+      totalWeighted10 += vals.score * vals.credits;
+      weighted10Credits += vals.credits;
+    }
+    courseCount += 1;
+  }
+
+  const rawGpa4 = gradedCredits > 0 ? totalPoints4 / gradedCredits : 0;
+  const rawGpa10 = weighted10Credits > 0 ? totalWeighted10 / weighted10Credits : 0;
+
+  return {
+    gradedCredits,
+    totalPoints4: roundTo(totalPoints4, 4),
+    totalWeighted10: roundTo(totalWeighted10, 4),
+    gpa4Exact: roundTo(rawGpa4, 4),
+    gpa4Round2: roundTo(rawGpa4, 2),
+    gpa10Exact: roundTo(rawGpa10, 4),
+    gpa10Round2: roundTo(rawGpa10, 2),
+    courseCount,
+  };
+}
+
+export function calculateBlockGpas(ctdtBlocks, dedupedCourses) {
+  const blocks = Array.isArray(ctdtBlocks) ? ctdtBlocks : [];
+  const courseMap = buildDedupedCourseMap(dedupedCourses);
+  const results = [];
+
+  for (const block of blocks) {
+    if (!block || typeof block !== "object") continue;
+    const seenCodes = new Set();
+    const matchedCourses = [];
+
+    for (const raw of Array.isArray(block.courses) ? block.courses : []) {
+      const code = String(raw?.maMonHoc || "").trim().toUpperCase();
+      if (!code || seenCodes.has(code)) continue;
+      seenCodes.add(code);
+      const entry = courseMap.get(code);
+      if (entry) matchedCourses.push(entry);
+    }
+
+    const summary = summarizeGradedCourses(matchedCourses);
+    const normalizedName = normalizeVi(block.name || "");
+    const isMajorDefault =
+      MAJOR_INCLUDE_RE.test(normalizedName) && !MAJOR_EXCLUDE_RE.test(normalizedName);
+
+    results.push({
+      id: String(block.id),
+      name: block.name,
+      groupType: block.groupType || "",
+      gradedCredits: summary.gradedCredits,
+      earnedCredits: Number(block.earnedCredits) || 0,
+      requiredCredits: Number(block.requiredCredits) || 0,
+      gpa4Exact: summary.gpa4Exact,
+      gpa4Round2: summary.gpa4Round2,
+      gpa10Exact: summary.gpa10Exact,
+      courseCount: summary.courseCount,
+      isMajorDefault,
+    });
+  }
+
+  return results;
+}
+
+export function calculateMajorGpa(ctdtBlocks, dedupedCourses, selectedBlockIds) {
+  const blocks = Array.isArray(ctdtBlocks) ? ctdtBlocks : [];
+  const rawIds =
+    Array.isArray(selectedBlockIds) || selectedBlockIds instanceof Set
+      ? [...selectedBlockIds]
+      : [];
+  const uniqueSelectedIds = [...new Set(rawIds.map((id) => String(id)))];
+  const selectedIdSet = new Set(uniqueSelectedIds);
+  const courseMap = buildDedupedCourseMap(dedupedCourses);
+
+  const seenCodes = new Set();
+  const matchedCourses = [];
+
+  for (const block of blocks) {
+    if (!block || typeof block !== "object") continue;
+    if (!selectedIdSet.has(String(block.id))) continue;
+
+    for (const raw of Array.isArray(block.courses) ? block.courses : []) {
+      const code = String(raw?.maMonHoc || "").trim().toUpperCase();
+      if (!code || seenCodes.has(code)) continue;
+      seenCodes.add(code);
+      const entry = courseMap.get(code);
+      if (entry) matchedCourses.push(entry);
+    }
+  }
+
+  const summary = summarizeGradedCourses(matchedCourses);
+  return {
+    gpa4Exact: summary.gpa4Exact,
+    gpa4Round2: summary.gpa4Round2,
+    gpa10Exact: summary.gpa10Exact,
+    gpa10Round2: summary.gpa10Round2,
+    gradedCredits: summary.gradedCredits,
+    courseCount: summary.courseCount,
+    selectedCount: uniqueSelectedIds.length,
   };
 }
