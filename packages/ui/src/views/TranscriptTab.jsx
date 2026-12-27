@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { motion } from "motion/react";
-import { parseSemesterNumeric } from "@bksc/core";
+import { calculateSemesterSummary, parseSemesterNumeric } from "@bksc/core";
 import { EASE_OUT, SPRING_PILL } from "../components/MotionPrimitives.jsx";
 import { DataTable } from "../components/DataTable.jsx";
 import { GradeChip } from "../components/VisualWidgets.jsx";
@@ -63,6 +63,14 @@ function formatComponentsText(components) {
   return components
     .map((c) => `${c.nameVi || c.nameEn || c.code} ${c.percentage}%: ${c.grade}`)
     .join(" · ");
+}
+
+function getStandingPillClass(standing) {
+  if (standing === "Xuất sắc" || standing === "Giỏi") return "pill-success";
+  if (standing === "Khá") return "pill-info";
+  if (standing === "Trung bình") return "pill-warn";
+  if (standing === "Yếu" || standing === "Kém") return "pill-danger";
+  return "pill-neutral";
 }
 
 export function TranscriptTab({
@@ -152,6 +160,11 @@ export function TranscriptTab({
 
     return [...extras, ...enriched];
   }, [transcriptCourses, earlyGrades, loadedEarlySemester]);
+
+  const semesterSummary = useMemo(() => {
+    if (semFilter === "ALL" || semFilter === "BL") return null;
+    return calculateSemesterSummary(mergedCourses, semFilter);
+  }, [mergedCourses, semFilter]);
 
   const filteredCourses = useMemo(() => {
     const q = courseSearch.trim().toLowerCase();
@@ -361,6 +374,91 @@ export function TranscriptTab({
                   <span>Tính kèm GPA dự kiến</span>
                 </label>
               )}
+            </div>
+          )}
+
+          {semesterSummary && (
+            <div
+              className="sem-summary-bar"
+              role="region"
+              aria-label={`Tóm tắt ${formatSemesterOption(semesterSummary.semesterCode)}`}
+            >
+              <div className="sem-summary-metrics">
+                <div className="sem-summary-item">
+                  <span className="sem-summary-label">GPA học kỳ</span>
+                  <div className="sem-summary-value">
+                    <strong className="mono tabular">
+                      {semesterSummary.gpa4Exact.toFixed(4)}
+                    </strong>
+                    <span className="muted mono tabular">
+                      Xét: {semesterSummary.gpa4Round2.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="sem-summary-item">
+                  <span className="sem-summary-label">Hệ 10</span>
+                  <div className="sem-summary-value">
+                    <strong className="mono tabular">
+                      {semesterSummary.gpa10Exact.toFixed(4)}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="sem-summary-item">
+                  <span className="sem-summary-label">Tín chỉ</span>
+                  <div className="sem-summary-value">
+                    <strong className="mono tabular">
+                      {semesterSummary.passedCredits}/{semesterSummary.gradedCredits} TC đạt
+                    </strong>
+                    {semesterSummary.failedCredits > 0 && (
+                      <span className="muted tabular">
+                        {" · "}
+                        {semesterSummary.failedCredits} TC rớt
+                      </span>
+                    )}
+                    {semesterSummary.exemptCredits > 0 && (
+                      <span className="muted tabular">
+                        {" · "}
+                        {semesterSummary.exemptCredits} TC miễn
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="sem-summary-item">
+                  <span className="sem-summary-label">Xếp loại</span>
+                  <div className="sem-summary-value">
+                    <span className={`pill ${getStandingPillClass(semesterSummary.standing)}`}>
+                      {semesterSummary.standing}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="sem-summary-kkht">
+                <div className="sem-summary-kkht-row">
+                  <span className="sem-summary-label">KKHT</span>
+                  <span
+                    className={`pill ${
+                      semesterSummary.kkhtAcademic.eligible ? "pill-success" : "pill-warn"
+                    }`}
+                    title={semesterSummary.kkhtAcademic.reason}
+                  >
+                    {semesterSummary.kkhtAcademic.eligible
+                      ? `Đủ chuẩn xét KKHT · ${semesterSummary.kkhtAcademic.tier}`
+                      : "Chưa đủ chuẩn KKHT"}
+                  </span>
+                  {!semesterSummary.kkhtAcademic.eligible && (
+                    <span className="sem-summary-reason muted">
+                      {semesterSummary.kkhtAcademic.reason}
+                    </span>
+                  )}
+                </div>
+                <span className="sem-summary-note muted">
+                  {semesterSummary.kkhtAcademic.note}
+                </span>
+              </div>
             </div>
           )}
 
