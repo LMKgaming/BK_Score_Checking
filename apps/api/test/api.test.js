@@ -2,7 +2,10 @@ import http from "node:http";
 import { describe, it, expect, afterEach } from "vitest";
 import { createApp } from "../src/app.js";
 import { CasAuthError, MyBkApiError } from "@bksc/core";
-import vercelHandler from "../../../api/[...route].js";
+import healthHandler from "../../../api/health.js";
+import loginHandler from "../../../api/auth/login.js";
+import bundleHandler from "../../../api/academic/bundle.js";
+import earlyGradesHandler from "../../../api/academic/early-grades.js";
 
 function makeJwt(payload) {
   const h = Buffer.from(JSON.stringify({ alg: "HS256" })).toString("base64url");
@@ -216,16 +219,37 @@ describe("apps/api stateless proxy", () => {
     expect((await postFrom("203.0.113.11")).status).toBe(200);
   });
 
-  it("serves /api/health via the root Vercel serverless handler", async () => {
-    const server = await new Promise((resolve) => {
-      const s = http.createServer(vercelHandler);
-      s.listen(0, "127.0.0.1", () => resolve(s));
+  it("serves all literal Vercel serverless route handlers without 404", async () => {
+    const startHandler = async (handler) => {
+      const server = await new Promise((resolve) => {
+        const s = http.createServer(handler);
+        s.listen(0, "127.0.0.1", () => resolve(s));
+      });
+      servers.push(server);
+      return `http://127.0.0.1:${server.address().port}`;
+    };
+
+    const healthRes = await fetch(`${await startHandler(healthHandler)}/api/health`);
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.headers.get("cache-control")).toContain("no-store");
+    expect(await healthRes.json()).toEqual({ status: "ok" });
+
+    const loginRes = await fetch(`${await startHandler(loginHandler)}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "", password: "" }),
     });
-    servers.push(server);
-    const addr = server.address();
-    const res = await fetch(`http://127.0.0.1:${addr.port}/api/health`);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toContain("no-store");
-    expect(await res.json()).toEqual({ status: "ok" });
+    expect(loginRes.status).toBe(400);
+    expect((await loginRes.json()).code).toBe("INVALID_INPUT");
+
+    const bundleRes = await fetch(`${await startHandler(bundleHandler)}/api/academic/bundle`);
+    expect(bundleRes.status).toBe(401);
+    expect((await bundleRes.json()).code).toBe("TOKEN_EXPIRED");
+
+    const earlyRes = await fetch(
+      `${await startHandler(earlyGradesHandler)}/api/academic/early-grades?semester=261`
+    );
+    expect(earlyRes.status).toBe(401);
+    expect((await earlyRes.json()).code).toBe("TOKEN_EXPIRED");
   });
 });

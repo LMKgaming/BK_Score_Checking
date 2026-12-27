@@ -27,7 +27,7 @@ npm install
 ```
 
 - **Web App cục bộ**: mở hai terminal chạy `npm run dev:api` và `npm run dev:web`.
-- **Deploy miễn phí lên Vercel Hobby**: import repo vào [Vercel](https://vercel.com) và bấm **Deploy** — dự án đã cấu hình sẵn `vercel.json` và `api/[...route].js`, không cần thêm biến môi trường.
+- **Deploy miễn phí lên Vercel Hobby**: import repo vào [Vercel](https://vercel.com) và bấm **Deploy** — dự án đã cấu hình sẵn `vercel.json` và `api/`, không cần thêm biến môi trường.
 - **CLI**: chạy `npm start`, nhập BKNetID hoặc email `@hcmut.edu.vn`, mật khẩu và mã học kỳ.
 
 ## Phát triển và cấu trúc

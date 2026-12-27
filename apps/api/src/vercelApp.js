@@ -1,4 +1,4 @@
-import { createApp } from "../apps/api/src/app.js";
+import { createApp } from "./app.js";
 
 function buildAllowedOrigins() {
   const origins = new Set();
