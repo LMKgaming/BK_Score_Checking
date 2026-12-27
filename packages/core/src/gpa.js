@@ -499,3 +499,146 @@ export function calculateExactGpa(
     mergedEarlyCredits,
   };
 }
+
+const KKHT_NOTE = "Chỉ xét học lực, chưa gồm ĐRL & quỹ Khoa";
+
+function normalizeSemesterCode5(code) {
+  const num = parseSemesterNumeric(code);
+  return num >= 10000 && num < 99999 ? String(num) : "";
+}
+
+function getSemesterStanding(gradedCredits, gpa4Round2) {
+  if (gradedCredits === 0) return "Chưa có điểm";
+  if (gpa4Round2 >= 3.6) return "Xuất sắc";
+  if (gpa4Round2 >= 3.2) return "Giỏi";
+  if (gpa4Round2 >= 2.5) return "Khá";
+  if (gpa4Round2 >= 2.0) return "Trung bình";
+  if (gpa4Round2 >= 1.0) return "Yếu";
+  return "Kém";
+}
+
+function evaluateKkhtAcademic(targetSem, gradedCredits, failedCredits, hasBelow5, gpa4Round2) {
+  const term = targetSem ? targetSem.slice(4) : "";
+  if (term === "3") {
+    return {
+      eligible: false,
+      tier: null,
+      reason: "Học kỳ hè không xét học bổng KKHT",
+      note: KKHT_NOTE,
+    };
+  }
+  if (term !== "1" && term !== "2") {
+    return {
+      eligible: false,
+      tier: null,
+      reason: "Học kỳ không xét học bổng KKHT",
+      note: KKHT_NOTE,
+    };
+  }
+  if (gradedCredits === 0) {
+    return {
+      eligible: false,
+      tier: null,
+      reason: "Chưa có môn tính điểm",
+      note: KKHT_NOTE,
+    };
+  }
+  if (gradedCredits < 14) {
+    return {
+      eligible: false,
+      tier: null,
+      reason: `Chưa đủ 14 TC tính điểm (${gradedCredits} TC)`,
+      note: KKHT_NOTE,
+    };
+  }
+  if (failedCredits > 0 || hasBelow5) {
+    return {
+      eligible: false,
+      tier: null,
+      reason: "Có môn chưa đạt hoặc dưới 5.0",
+      note: KKHT_NOTE,
+    };
+  }
+  if (gpa4Round2 < 2.5) {
+    return {
+      eligible: false,
+      tier: null,
+      reason: "GPA kỳ dưới 2.50",
+      note: KKHT_NOTE,
+    };
+  }
+
+  const tier = gpa4Round2 >= 3.6 ? "Xuất sắc" : gpa4Round2 >= 3.2 ? "Giỏi" : "Khá";
+  return {
+    eligible: true,
+    tier,
+    reason: `Đủ chuẩn học lực (${tier})`,
+    note: KKHT_NOTE,
+  };
+}
+
+export function calculateSemesterSummary(courses, semesterCode) {
+  const targetSem = normalizeSemesterCode5(semesterCode);
+  const rows = Array.isArray(courses) ? courses : [];
+  const semRows = targetSem
+    ? rows.filter((row) => normalizeSemesterCode5(row?.maHocKy) === targetSem)
+    : [];
+
+  let gradedCredits = 0;
+  let passedCredits = 0;
+  let exemptCredits = 0;
+  let totalGradePoints4 = 0;
+  let totalWeighted10 = 0;
+  let hasBelow5 = false;
+
+  for (const row of semRows) {
+    if (isExemptRow(row)) {
+      exemptCredits += Number(row.soTinChi);
+      continue;
+    }
+    if (!isGpaEligibleCourse(row)) continue;
+
+    const credits = Number(row.soTinChi);
+    const score = Number(row.diemSo);
+    const letter = String(row.diemChu).trim().toUpperCase();
+    const gpa4 = LETTER_TO_GPA4[letter];
+
+    gradedCredits += credits;
+    totalGradePoints4 += gpa4 * credits;
+    totalWeighted10 += score * credits;
+
+    if (score < 5.0) hasBelow5 = true;
+    if (
+      score >= 4.0 &&
+      isCoursePassed({ ...row, gpa4 }, { isGraduation: Boolean(row.requiresMinC) })
+    ) {
+      passedCredits += credits;
+    }
+  }
+
+  const failedCredits = gradedCredits - passedCredits;
+  const rawGpa4 = gradedCredits > 0 ? totalGradePoints4 / gradedCredits : 0;
+  const rawGpa10 = gradedCredits > 0 ? totalWeighted10 / gradedCredits : 0;
+  const gpa4Round2 = roundTo(rawGpa4, 2);
+
+  return {
+    semesterCode: targetSem,
+    courseCount: semRows.length,
+    gradedCredits,
+    passedCredits,
+    failedCredits,
+    exemptCredits,
+    gpa4Exact: roundTo(rawGpa4, 4),
+    gpa4Round2,
+    gpa10Exact: roundTo(rawGpa10, 4),
+    gpa10Round2: roundTo(rawGpa10, 2),
+    standing: getSemesterStanding(gradedCredits, gpa4Round2),
+    kkhtAcademic: evaluateKkhtAcademic(
+      targetSem,
+      gradedCredits,
+      failedCredits,
+      hasBelow5,
+      gpa4Round2
+    ),
+  };
+}

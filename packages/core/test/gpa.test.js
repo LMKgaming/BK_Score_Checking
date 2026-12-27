@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   calculateExactGpa,
+  calculateSemesterSummary,
   normalizeEarlyGrades,
   score10ToLetter,
   parseSemesterFromTitle,
@@ -390,5 +391,249 @@ describe("calculateExactGpa", () => {
     expect(res.excludedSurplusElectiveCredits).toBe(60);
     expect(res.excludedSurplusElectiveCourses).toHaveLength(20);
     expect(res.gpa4Exact).toBeCloseTo((4 * 3.0 + 3 * 4.0 + 3 * 4.0) / 10, 4);
+  });
+});
+
+describe("calculateSemesterSummary", () => {
+  it("handles empty or unmatched semester safely without NaN", () => {
+    const res = calculateSemesterSummary(SYNTHETIC_TRANSCRIPT, "20261");
+    expect(res).toEqual({
+      semesterCode: "20261",
+      courseCount: 0,
+      gradedCredits: 0,
+      passedCredits: 0,
+      failedCredits: 0,
+      exemptCredits: 0,
+      gpa4Exact: 0,
+      gpa4Round2: 0,
+      gpa10Exact: 0,
+      gpa10Round2: 0,
+      standing: "Chưa có điểm",
+      kkhtAcademic: {
+        eligible: false,
+        tier: null,
+        reason: "Chưa có môn tính điểm",
+        note: "Chỉ xét học lực, chưa gồm ĐRL & quỹ Khoa",
+      },
+    });
+  });
+
+  it("identifies KKHT-eligible semesters across Khá, Giỏi, and Xuất sắc tiers", () => {
+    const makeCourses = (sem, scores) =>
+      scores.map(([code, credits, score, letter]) => ({
+        maHocKy: sem,
+        maMonHoc: code,
+        tenMonHoc: `Môn ${code}`,
+        soTinChi: credits,
+        diemSo: score,
+        diemChu: letter,
+        diemDat: "1",
+      }));
+
+    // Khá: 15 TC (6 TC B=3.0 + 9 TC C+=2.5) -> 40.5/15 = 2.70
+    const kha = calculateSemesterSummary(
+      makeCourses("20251", [
+        ["C1", 3, 7.2, "B"],
+        ["C2", 3, 7.4, "B"],
+        ["C3", 3, 6.6, "C+"],
+        ["C4", 3, 6.7, "C+"],
+        ["C5", 3, 6.8, "C+"],
+      ]),
+      "20251"
+    );
+    expect(kha.gradedCredits).toBe(15);
+    expect(kha.passedCredits).toBe(15);
+    expect(kha.failedCredits).toBe(0);
+    expect(kha.gpa4Exact).toBe(2.7);
+    expect(kha.gpa4Round2).toBe(2.7);
+    expect(kha.standing).toBe("Khá");
+    expect(kha.kkhtAcademic.eligible).toBe(true);
+    expect(kha.kkhtAcademic.tier).toBe("Khá");
+    expect(kha.kkhtAcademic.reason).toBe("Đủ chuẩn học lực (Khá)");
+    expect(kha.kkhtAcademic.note).toBe("Chỉ xét học lực, chưa gồm ĐRL & quỹ Khoa");
+
+    // Giỏi: 14 TC (8 TC B+=3.5 + 6 TC B=3.0) -> 46/14 = 3.2857 -> 3.29
+    const gioi = calculateSemesterSummary(
+      makeCourses("20252", [
+        ["G1", 4, 8.2, "B+"],
+        ["G2", 4, 8.1, "B+"],
+        ["G3", 3, 7.5, "B"],
+        ["G4", 3, 7.2, "B"],
+      ]),
+      "20252"
+    );
+    expect(gioi.gradedCredits).toBe(14);
+    expect(gioi.gpa4Exact).toBeCloseTo(46 / 14, 4);
+    expect(gioi.gpa4Round2).toBe(3.29);
+    expect(gioi.standing).toBe("Giỏi");
+    expect(gioi.kkhtAcademic.eligible).toBe(true);
+    expect(gioi.kkhtAcademic.tier).toBe("Giỏi");
+    expect(gioi.kkhtAcademic.reason).toBe("Đủ chuẩn học lực (Giỏi)");
+
+    // Xuất sắc: 15 TC (9 TC A=4.0 + 6 TC B+=3.5) -> 57/15 = 3.80
+    const xs = calculateSemesterSummary(
+      makeCourses("20251", [
+        ["X1", 3, 9.0, "A"],
+        ["X2", 3, 8.8, "A"],
+        ["X3", 3, 8.6, "A"],
+        ["X4", 3, 8.1, "B+"],
+        ["X5", 3, 8.0, "B+"],
+      ]),
+      "20251"
+    );
+    expect(xs.gpa4Exact).toBe(3.8);
+    expect(xs.gpa4Round2).toBe(3.8);
+    expect(xs.standing).toBe("Xuất sắc");
+    expect(xs.kkhtAcademic.eligible).toBe(true);
+    expect(xs.kkhtAcademic.tier).toBe("Xuất sắc");
+    expect(xs.kkhtAcademic.reason).toBe("Đủ chuẩn học lực (Xuất sắc)");
+  });
+
+  it("disqualifies KKHT when graded credits are below 14", () => {
+    const courses = [
+      { maHocKy: "20251", maMonHoc: "A1", tenMonHoc: "Môn 1", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "A2", tenMonHoc: "Môn 2", soTinChi: 4, diemSo: 8.8, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "A3", tenMonHoc: "Môn 3", soTinChi: 4, diemSo: 9.1, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "EX1", tenMonHoc: "Miễn", soTinChi: 3, diemSo: 12, diemChu: "MT", diemDat: "1" },
+    ];
+    const res = calculateSemesterSummary(courses, "20251");
+    expect(res.courseCount).toBe(4);
+    expect(res.gradedCredits).toBe(12);
+    expect(res.passedCredits).toBe(12);
+    expect(res.failedCredits).toBe(0);
+    expect(res.exemptCredits).toBe(3);
+    expect(res.standing).toBe("Xuất sắc");
+    expect(res.kkhtAcademic.eligible).toBe(false);
+    expect(res.kkhtAcademic.tier).toBeNull();
+    expect(res.kkhtAcademic.reason).toBe("Chưa đủ 14 TC tính điểm (12 TC)");
+  });
+
+  it("disqualifies KKHT on failed course, requiresMinC failure, or passed course with diemSo < 5.0", () => {
+    const withFail = [
+      { maHocKy: "20251", maMonHoc: "F1", tenMonHoc: "A1", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "F2", tenMonHoc: "A2", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "F3", tenMonHoc: "A3", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "F4", tenMonHoc: "Rớt", soTinChi: 3, diemSo: 3.2, diemChu: "F", diemDat: "0" },
+    ];
+    const failRes = calculateSemesterSummary(withFail, "20251");
+    expect(failRes.gradedCredits).toBe(15);
+    expect(failRes.passedCredits).toBe(12);
+    expect(failRes.failedCredits).toBe(3);
+    expect(failRes.kkhtAcademic.eligible).toBe(false);
+    expect(failRes.kkhtAcademic.reason).toBe("Có môn chưa đạt hoặc dưới 5.0");
+
+    const withSub5 = [
+      { maHocKy: "20251", maMonHoc: "S1", tenMonHoc: "A1", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "S2", tenMonHoc: "A2", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "S3", tenMonHoc: "A3", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "S4", tenMonHoc: "D", soTinChi: 2, diemSo: 4.5, diemChu: "D", diemDat: "1" },
+    ];
+    const sub5Res = calculateSemesterSummary(withSub5, "20251");
+    expect(sub5Res.passedCredits).toBe(14);
+    expect(sub5Res.failedCredits).toBe(0);
+    expect(sub5Res.kkhtAcademic.eligible).toBe(false);
+    expect(sub5Res.kkhtAcademic.reason).toBe("Có môn chưa đạt hoặc dưới 5.0");
+
+    const withMinCFail = [
+      { maHocKy: "20252", maMonHoc: "M1", tenMonHoc: "A1", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "M2", tenMonHoc: "A2", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "M3", tenMonHoc: "A3", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "CO4337", tenMonHoc: "ĐATN", soTinChi: 4, diemSo: 5.2, diemChu: "D+", diemDat: "1", requiresMinC: true },
+    ];
+    const minCRes = calculateSemesterSummary(withMinCFail, "20252");
+    expect(minCRes.passedCredits).toBe(12);
+    expect(minCRes.failedCredits).toBe(4);
+    expect(minCRes.kkhtAcademic.eligible).toBe(false);
+    expect(minCRes.kkhtAcademic.reason).toBe("Có môn chưa đạt hoặc dưới 5.0");
+  });
+
+  it("disqualifies KKHT when GPA is below 2.50 and covers Trung bình, Yếu, and Kém standings", () => {
+    const avgCourses = [
+      { maHocKy: "20251", maMonHoc: "C1", tenMonHoc: "C1", soTinChi: 14, diemSo: 5.8, diemChu: "C", diemDat: "1" },
+    ];
+    const avg = calculateSemesterSummary(avgCourses, "20251");
+    expect(avg.standing).toBe("Trung bình");
+    expect(avg.kkhtAcademic.eligible).toBe(false);
+    expect(avg.kkhtAcademic.reason).toBe("GPA kỳ dưới 2.50");
+
+    const weak = calculateSemesterSummary(
+      [{ maHocKy: "20251", maMonHoc: "D1", tenMonHoc: "D1", soTinChi: 4, diemSo: 5.0, diemChu: "D+", diemDat: "1" }],
+      "20251"
+    );
+    expect(weak.standing).toBe("Yếu");
+
+    const poor = calculateSemesterSummary(
+      [{ maHocKy: "20251", maMonHoc: "F1", tenMonHoc: "F1", soTinChi: 4, diemSo: 2.0, diemChu: "F", diemDat: "0" }],
+      "20251"
+    );
+    expect(poor.standing).toBe("Kém");
+  });
+
+  it("disqualifies KKHT for summer semester (term 3)", () => {
+    const summer = [
+      { maHocKy: "20253", maMonHoc: "S1", tenMonHoc: "Hè 1", soTinChi: 15, diemSo: 9.2, diemChu: "A", diemDat: "1" },
+    ];
+    const res = calculateSemesterSummary(summer, "20253");
+    expect(res.semesterCode).toBe("20253");
+    expect(res.gradedCredits).toBe(15);
+    expect(res.standing).toBe("Xuất sắc");
+    expect(res.kkhtAcademic.eligible).toBe(false);
+    expect(res.kkhtAcademic.tier).toBeNull();
+    expect(res.kkhtAcademic.reason).toBe("Học kỳ hè không xét học bổng KKHT");
+  });
+
+  it("normalizes 3-digit semester code (261 -> 20261) and excludes non-GPA rows", () => {
+    const courses = [
+      { maHocKy: "20261", maMonHoc: "CS1", tenMonHoc: "AI", soTinChi: 3, diemSo: 8.8, diemChu: "A", diemDat: "1" },
+      { maHocKy: "261", maMonHoc: "CS2", tenMonHoc: "ML", soTinChi: 4, diemSo: 8.0, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20261", maMonHoc: "RT1", tenMonHoc: "Môn rút", soTinChi: 3, diemSo: 0, diemChu: "RT", diemDat: "0" },
+      { maHocKy: "20261", maMonHoc: "PE1", tenMonHoc: "GDTC", soTinChi: 0, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20261", maMonHoc: "EARLY1", tenMonHoc: "Chưa điểm", soTinChi: 3, diemSo: null, diemChu: "--" },
+      { maHocKy: "20261", maMonHoc: "EX1", tenMonHoc: "Anh văn", soTinChi: 2, diemSo: 12, diemChu: "MT", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "OTHER", tenMonHoc: "Kỳ khác", soTinChi: 4, diemSo: 5.0, diemChu: "D+", diemDat: "1" },
+    ];
+    const res = calculateSemesterSummary(courses, "261");
+    expect(res.semesterCode).toBe("20261");
+    expect(res.courseCount).toBe(6);
+    expect(res.gradedCredits).toBe(7);
+    expect(res.passedCredits).toBe(7);
+    expect(res.failedCredits).toBe(0);
+    expect(res.exemptCredits).toBe(2);
+    expect(res.gpa4Exact).toBeCloseTo((3 * 4.0 + 4 * 3.5) / 7, 4);
+    expect(res.gpa4Round2).toBe(3.71);
+    expect(res.gpa10Exact).toBeCloseTo((3 * 8.8 + 4 * 8.0) / 7, 4);
+    expect(res.gpa10Round2).toBe(8.34);
+  });
+
+  it("rounds gpa4Round2 to 0.01 for standing and KKHT tier thresholds", () => {
+    // (59*4.0 + 40*3.0 + 1*3.5) / 100 = 359.5 / 100 = 3.595 -> rounds to 3.60 (Xuất sắc)
+    const borderExc = calculateSemesterSummary(
+      [
+        { maHocKy: "20251", maMonHoc: "A1", tenMonHoc: "A", soTinChi: 59, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+        { maHocKy: "20251", maMonHoc: "B1", tenMonHoc: "B", soTinChi: 40, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+        { maHocKy: "20251", maMonHoc: "BP1", tenMonHoc: "B+", soTinChi: 1, diemSo: 8.1, diemChu: "B+", diemDat: "1" },
+      ],
+      "20251"
+    );
+    expect(borderExc.gpa4Exact).toBe(3.595);
+    expect(borderExc.gpa4Round2).toBe(3.6);
+    expect(borderExc.standing).toBe("Xuất sắc");
+    expect(borderExc.kkhtAcademic.eligible).toBe(true);
+    expect(borderExc.kkhtAcademic.tier).toBe("Xuất sắc");
+
+    // (49*3.0 + 50*2.0 + 1*2.5) / 100 = 249.5 / 100 = 2.495 -> rounds to 2.50 (Khá)
+    const borderKha = calculateSemesterSummary(
+      [
+        { maHocKy: "20251", maMonHoc: "B1", tenMonHoc: "B", soTinChi: 49, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+        { maHocKy: "20251", maMonHoc: "C1", tenMonHoc: "C", soTinChi: 50, diemSo: 6.0, diemChu: "C", diemDat: "1" },
+        { maHocKy: "20251", maMonHoc: "CP1", tenMonHoc: "C+", soTinChi: 1, diemSo: 6.6, diemChu: "C+", diemDat: "1" },
+      ],
+      "20251"
+    );
+    expect(borderKha.gpa4Exact).toBe(2.495);
+    expect(borderKha.gpa4Round2).toBe(2.5);
+    expect(borderKha.standing).toBe("Khá");
+    expect(borderKha.kkhtAcademic.eligible).toBe(true);
+    expect(borderKha.kkhtAcademic.tier).toBe("Khá");
   });
 });
