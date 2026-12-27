@@ -136,6 +136,17 @@ function addItemToSemester(sem, item) {
   }
 }
 
+function buildSurplusExcludedCodes(baseSummary) {
+  return new Set(
+    (Array.isArray(baseSummary?.excludedSurplusElectiveCourses)
+      ? baseSummary.excludedSurplusElectiveCourses
+      : []
+    )
+      .map((c) => String(c?.maMonHoc ?? c?.code ?? "").trim().toUpperCase())
+      .filter(Boolean)
+  );
+}
+
 export function autoScheduleRoadmap({
   ctdtBlocks = [],
   baseSummary = {},
@@ -177,6 +188,7 @@ export function autoScheduleRoadmap({
   }
 
   const plannedRaw = buildAutoPlannedCourses(ctdtBlocks, {
+    existingPlanned: failedCourses.filter((f) => f.code),
     failedCourseCodes,
     defaultLetter: safeLetter,
   });
@@ -379,10 +391,15 @@ export function evaluateRoadmapScenario({
     })
     .sort((a, b) => (a.semNum !== b.semNum ? a.semNum - b.semNum : a.idx - b.idx));
 
-  // Pre-pass: roll summer internship tuition credits into preceding HK2 (YYYY2).
+  // Pre-pass: roll summer internship tuition credits into preceding non-empty HK2 (YYYY2).
   const hk2Set = new Set(
     normalizedSemesters
-      .filter((s) => !s.isSummer && parseSemesterParts(s.semCode)?.term === 2)
+      .filter(
+        (s) =>
+          !s.isSummer &&
+          parseSemesterParts(s.semCode)?.term === 2 &&
+          s.courses.length + s.retakes.length > 0
+      )
       .map((s) => s.semCode)
   );
   const rolledInBySem5 = new Map();
@@ -410,14 +427,7 @@ export function evaluateRoadmapScenario({
     }
   }
 
-  const surplusExcludedCodes = new Set(
-    (Array.isArray(baseSummary?.excludedSurplusElectiveCourses)
-      ? baseSummary.excludedSurplusElectiveCourses
-      : []
-    )
-      .map((c) => String(c?.maMonHoc ?? c?.code ?? "").trim().toUpperCase())
-      .filter(Boolean)
-  );
+  const surplusExcludedCodes = buildSurplusExcludedCodes(baseSummary);
 
   const courseMap = new Map();
   for (const c of Array.isArray(baseSummary?.dedupedCourses) ? baseSummary.dedupedCourses : []) {
@@ -796,7 +806,16 @@ export function evaluateRoadmapScenario({
   const earlyGraduationAward =
     finalSummary.remainingCredits === 0 && totalMainSemestersProjected < plannedSemesters;
 
+  const hasPriorSummerTerm = (Array.isArray(transcriptCourses) ? transcriptCourses : []).some(
+    (row) => parseSemesterParts(row?.maHocKy)?.term === 3
+  );
+
+  // QĐ 1259 PL3: must complete program by end of standard HK2 ("không tính học kỳ hè");
+  // prior intermediate summer terms are reported via hasPriorSummerTerm for visibility.
   const goldReasons = [];
+  if (finalSummary.remainingCredits > 0) {
+    goldReasons.push("Chưa hoàn thành đủ tín chỉ tốt nghiệp");
+  }
   if (isOverdue) {
     goldReasons.push("Vượt thời gian thiết kế chương trình");
   }
@@ -830,6 +849,7 @@ export function evaluateRoadmapScenario({
     exceedsMaxDuration,
     semestersDelta,
     hasSummerTerm,
+    hasPriorSummerTerm,
     unmatchedInternshipCredits,
     earlyGraduationAward,
     goldMedalEligible: {
@@ -856,24 +876,37 @@ export function optimizeRetakeCombination({
   const tier =
     HONOR_TIERS.find((t) => t.key === targetTierKey) ||
     HONOR_TIERS.find((t) => t.key === "very_good");
-  const safeLetter = String(targetLetter || "A").trim().toUpperCase();
-  const targetGpa = safeLetter in LETTER_TO_GPA4 ? LETTER_TO_GPA4[safeLetter] : 4.0;
+  const rawLetter = String(targetLetter || "A").trim().toUpperCase();
+  const safeLetter = rawLetter in LETTER_TO_GPA4 ? rawLetter : "A";
+  const targetGpa = LETTER_TO_GPA4[safeLetter];
   const excludedSet = new Set(
     (Array.isArray(excludedCodes) ? excludedCodes : [])
       .map((c) => String(c || "").trim().toUpperCase())
       .filter(Boolean)
   );
+  const surplusExcludedCodes = buildSurplusExcludedCodes(baseSummary);
 
   const baseGradedCredits = Number(baseSummary?.gradedCredits) || 0;
-  const basePoints4 = Number.isFinite(Number(baseSummary?.totalGradePoints4))
+  const hasPoints4 =
+    baseSummary?.totalGradePoints4 !== null &&
+    baseSummary?.totalGradePoints4 !== undefined &&
+    baseSummary?.totalGradePoints4 !== "" &&
+    typeof baseSummary?.totalGradePoints4 !== "boolean" &&
+    Number.isFinite(Number(baseSummary.totalGradePoints4));
+  const basePoints4 = hasPoints4
     ? Number(baseSummary.totalGradePoints4)
     : (Number(baseSummary?.gpa4Exact) || 0) * baseGradedCredits;
   const baseRetakeCredits = Number(baseSummary?.retakeCredits) || 0;
   const requiredCredits = Number(baseSummary?.requiredCredits) || baseGradedCredits || 1;
   const maxCr = Math.max(0, Number(maxCredits) || 0);
   const freeSlots = Math.max(0, Number(freeSlotCredits) || 0);
+  const semParts = parseSemesterParts(semCode);
+  const derivedAcademicYear = semParts ? academicYearFromSem5(semParts.sem5) : undefined;
+  const derivedSemesterTerm = semParts ? semParts.term : undefined;
   const rate = resolveTuitionRate({
     ...tuitionConfig,
+    academicYear: tuitionConfig?.academicYear || derivedAcademicYear,
+    semesterTerm: tuitionConfig?.semesterTerm ?? derivedSemesterTerm,
     isOverdue: Boolean(tuitionConfig?.isOverdue),
   });
   const tb436Warning = !semCode || parseSemesterNumeric(semCode) >= LATEST_ATTEMPT_POLICY_SEMESTER;
@@ -924,7 +957,7 @@ export function optimizeRetakeCombination({
 
   for (const { course } of ranked) {
     const code = String(course?.maMonHoc ?? course?.code ?? "").trim().toUpperCase();
-    if (!code || excludedSet.has(code)) continue;
+    if (!code || excludedSet.has(code) || surplusExcludedCodes.has(code)) continue;
     const credits = Number(course?.soTinChi) || 0;
     const curGpa =
       typeof course?.gpa4 === "number"

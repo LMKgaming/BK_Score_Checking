@@ -124,6 +124,42 @@ describe("autoScheduleRoadmap", () => {
     expect(plan.semesters.some((s) => s.isSummer)).toBe(false);
     expect(plan.semesters.flatMap((s) => s.courses).some((c) => c.isInternship)).toBe(true);
   });
+
+  it("does not double-count failed mandatory courses or emit spurious placeholders in uncompleted blocks", () => {
+    const blocks = [
+      {
+        id: "core",
+        name: "Cơ sở ngành",
+        requiredCredits: 6,
+        earnedCredits: 0,
+        completed: false,
+        courses: [
+          { maMonHoc: "CO2001", tenMonHoc: "Kỹ năng chuyên nghiệp", soTinChi: 3, passed: false, diemChu: "F" },
+          { maMonHoc: "CO2003", tenMonHoc: "Cấu trúc dữ liệu", soTinChi: 3, passed: false },
+        ],
+      },
+    ];
+    const baseSummary = {
+      dedupedCourses: [
+        { maMonHoc: "CO2001", tenMonHoc: "Kỹ năng chuyên nghiệp", soTinChi: 3, diemChu: "F", gpa4: 0 },
+      ],
+    };
+
+    const plan = autoScheduleRoadmap({
+      ctdtBlocks: blocks,
+      baseSummary,
+      currentSemesterCode: "20261",
+      targetMaxCredits: 18,
+    });
+
+    const allRetakes = plan.semesters.flatMap((s) => s.retakes);
+    const allCourses = plan.semesters.flatMap((s) => s.courses);
+    expect(allRetakes.map((r) => r.maMonHoc)).toEqual(["CO2001"]);
+    expect(allCourses.map((c) => c.maMonHoc)).toEqual(["CO2003"]);
+    expect(allCourses.some((c) => c.isPlaceholder)).toBe(false);
+    const totalCredits = [...allRetakes, ...allCourses].reduce((s, x) => s + x.credits, 0);
+    expect(totalCredits).toBe(6);
+  });
 });
 
 describe("evaluateRoadmapScenario", () => {
@@ -320,6 +356,59 @@ describe("evaluateRoadmapScenario", () => {
     expect(evaluated.unmatchedInternshipCredits).toBe(2);
     expect(evaluated.semesters[0].warnings.some((w) => w.code === "unmatched_summer_internship")).toBe(true);
   });
+
+  it("does not roll summer internship into an empty HK2 placeholder row", () => {
+    const evaluated = evaluateRoadmapScenario({
+      profile: { mssv: "2410001" },
+      transcriptCourses: [],
+      baseSummary: { requiredCredits: 120, gradedCredits: 0, earnedCredits: 0 },
+      semesters: [
+        { semCode: "20262", courses: [], retakes: [] },
+        {
+          semCode: "20263",
+          isSummer: true,
+          courses: [{ code: "CO3335", name: "Thực tập ngoài trường", credits: 2, letter: "A" }],
+        },
+      ],
+    });
+    const hk2 = evaluated.semesters.find((s) => s.semCode === "20262");
+    const summer = evaluated.semesters.find((s) => s.semCode === "20263");
+    expect(hk2.rolledInInternshipCredits).toBe(0);
+    expect(hk2.tuition.totalTuition).toBe(0);
+    expect(evaluated.unmatchedInternshipCredits).toBe(2);
+    expect(summer.warnings.some((w) => w.code === "unmatched_summer_internship")).toBe(true);
+  });
+
+  it("disqualifies goldMedalEligible when remainingCredits > 0 and exposes hasPriorSummerTerm", () => {
+    const evaluated = evaluateRoadmapScenario({
+      profile: { mssv: "2410001" },
+      transcriptCourses: [
+        { maHocKy: "20241" },
+        { maHocKy: "20242" },
+        { maHocKy: "20243" },
+      ],
+      baseSummary: {
+        dedupedCourses: [
+          { maMonHoc: "MA1", tenMonHoc: "Core", soTinChi: 60, diemChu: "A", diemSo: 9.0, gpa4: 4.0 },
+        ],
+        gradedCredits: 60,
+        earnedCredits: 60,
+        requiredCredits: 120,
+        retakeCredits: 0,
+      },
+      semesters: [
+        {
+          semCode: "20251",
+          courses: [{ code: "MA2", name: "Core 2", credits: 15, letter: "A" }],
+        },
+      ],
+    });
+    expect(evaluated.finalSummary.remainingCredits).toBe(45);
+    expect(evaluated.goldMedalEligible.eligible).toBe(false);
+    expect(evaluated.goldMedalEligible.reasons.some((r) => r.includes("tín chỉ"))).toBe(true);
+    expect(evaluated.hasPriorSummerTerm).toBe(true);
+    expect(evaluated.hasSummerTerm).toBe(false);
+  });
 });
 
 describe("optimizeRetakeCombination", () => {
@@ -370,6 +459,44 @@ describe("optimizeRetakeCombination", () => {
     });
     expect(res.achievable).toBe(false);
     expect(res.selectedCourses).toEqual([]);
+  });
+
+  it("excludes excludedSurplusElectiveCourses from optimization candidates", () => {
+    const summaryWithSurplus = {
+      ...baseSummary,
+      excludedSurplusElectiveCourses: [{ maMonHoc: "M1" }],
+    };
+    const res = optimizeRetakeCombination({
+      baseSummary: summaryWithSurplus,
+      targetTierKey: "very_good",
+      targetLetter: "A",
+      maxCredits: 18,
+    });
+    expect(res.achievable).toBe(true);
+    expect(res.selectedCourses.some((c) => c.maMonHoc === "M1")).toBe(false);
+    // Without M1 (3 TC non-failed), next 3 TC option is M3 (failed retake)
+    expect(res.selectedCourses.map((c) => c.maMonHoc)).toEqual(["M3"]);
+  });
+
+  it("derives projected tuition academicYear/term from semCode, normalizes invalid targetLetter, and guards null totalGradePoints4", () => {
+    const res = optimizeRetakeCombination({
+      baseSummary: {
+        ...baseSummary,
+        totalGradePoints4: null,
+        gpa4Exact: 3.15,
+      },
+      targetTierKey: "very_good",
+      targetLetter: "INVALID",
+      maxCredits: 18,
+      semCode: "20281",
+      tuitionConfig: { programType: "CQ", admissionYear: 2025 },
+    });
+    expect(res.targetLetter).toBe("A");
+    expect(res.achievable).toBe(true);
+    expect(res.totalCredits).toBe(3);
+    // CQ K25 2028-2029 projected creditRate = 1,050,000 VND/TC
+    expect(res.estimatedExtraTuition).toBe(3 * 1_050_000);
+    expect(res.tb436Warning).toBe(true);
   });
 });
 
