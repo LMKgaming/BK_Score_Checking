@@ -377,4 +377,46 @@ describe("TranscriptTab block GPAs and Major GPA calculator", () => {
     expect(within(majorBar).getByText("4 TC · 1 môn")).toBeInTheDocument();
     expect(container.querySelector("details")).toBeNull();
   });
+
+  it("collapses and re-expands block chips via toggle button while keeping Major GPA metrics visible", () => {
+    const { container } = render(
+      <TranscriptTab
+        transcriptCourses={SAMPLE_COURSES}
+        dedupedCourses={DEDUPED}
+        ctdtBlocks={MULTI_BLOCKS}
+        outsideCtdt={[]}
+        defaultSemester="261"
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Chương trình học$/i }));
+
+    const majorBar = container.querySelector(".major-gpa-bar");
+    expect(majorBar).not.toBeNull();
+
+    const toggleBtn = within(majorBar).getByRole("button", { name: "Ẩn chọn khối" });
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    expect(within(majorBar).getByRole("group", { name: "Chọn khối tính Major GPA" })).toBeInTheDocument();
+
+    fireEvent.click(toggleBtn);
+
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+    expect(toggleBtn).toHaveTextContent("Chọn khối (2/3)");
+    expect(within(majorBar).queryByRole("group", { name: "Chọn khối tính Major GPA" })).toBeNull();
+    expect(within(majorBar).getByText("Major GPA")).toBeInTheDocument();
+    expect(within(majorBar).getByText("2.9333")).toBeInTheDocument();
+    expect(within(majorBar).getByText("Xét: 2.93")).toBeInTheDocument();
+    expect(within(majorBar).getByText("Hệ 10: 7.27")).toBeInTheDocument();
+    expect(within(majorBar).getByText("15 TC · 4 môn")).toBeInTheDocument();
+    expect(container.querySelector("details")).toBeNull();
+    expect(/\p{Extended_Pictographic}/u.test(container.textContent || "")).toBe(false);
+
+    fireEvent.click(within(majorBar).getByRole("button", { name: "Chọn khối (2/3)" }));
+
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    expect(toggleBtn).toHaveTextContent("Ẩn chọn khối");
+    expect(within(majorBar).getByRole("group", { name: "Chọn khối tính Major GPA" })).toBeInTheDocument();
+    expect(container.querySelector("details")).toBeNull();
+    expect(/\p{Extended_Pictographic}/u.test(container.textContent || "")).toBe(false);
+  });
 });

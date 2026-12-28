@@ -13,7 +13,7 @@ import {
 import { EASE_OUT, SPRING_PILL } from "../components/MotionPrimitives.jsx";
 import { DataTable } from "../components/DataTable.jsx";
 import { GradeChip } from "../components/VisualWidgets.jsx";
-import { IconDownload, IconPrinter, IconRefresh } from "../components/Icons.jsx";
+import { IconChevronDown, IconDownload, IconPrinter, IconRefresh } from "../components/Icons.jsx";
 import { downloadCsvFile } from "../components/downloadCsv.js";
 
 function formatScore10(score) {
@@ -106,6 +106,7 @@ export function TranscriptTab({
   const [blockFilter, setBlockFilter] = useState("ALL");
   const [selectedBlockId, setSelectedBlockId] = useState(null);
   const [majorBlockSelection, setMajorBlockSelection] = useState(null);
+  const [showMajorChips, setShowMajorChips] = useState(true);
 
   const updatedKeySet = useMemo(
     () => new Set(Array.isArray(updatedCourseKeys) ? updatedCourseKeys : []),
@@ -597,50 +598,63 @@ export function TranscriptTab({
           {totalBlockCount > 0 && (
             <div className="major-gpa-bar" role="region" aria-label="Major GPA">
               <div className="major-gpa-head">
-                <div className="major-gpa-score-group">
+                <div className="major-gpa-metrics-inline major-gpa-metrics">
                   <span className="sem-summary-label">Major GPA</span>
-                  <div className="major-gpa-metrics">
-                    <strong className="major-gpa-score mono tabular">
-                      {majorGpa.gpa4Exact.toFixed(4)}
-                    </strong>
-                    <span className="muted mono tabular">
-                      Xét: {majorGpa.gpa4Round2.toFixed(2)}
-                    </span>
-                    <span className="muted mono tabular">
-                      Hệ 10: {majorGpa.gpa10Round2.toFixed(2)}
-                    </span>
-                  </div>
+                  <strong className="major-gpa-score mono tabular">
+                    {majorGpa.gpa4Exact.toFixed(4)}
+                  </strong>
+                  <span className="muted mono tabular">
+                    Xét: {majorGpa.gpa4Round2.toFixed(2)}
+                  </span>
+                  <span className="muted mono tabular">
+                    Hệ 10: {majorGpa.gpa10Round2.toFixed(2)}
+                  </span>
+                  <span className="muted tabular">
+                    {majorGpa.gradedCredits} TC · {majorGpa.courseCount} môn
+                  </span>
                 </div>
-                <span className="muted tabular">
-                  {majorGpa.gradedCredits} TC · {majorGpa.courseCount} môn
-                </span>
+                {gradedBlockGpas.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-quiet major-gpa-toggle"
+                    aria-expanded={showMajorChips}
+                    onClick={() => setShowMajorChips((v) => !v)}
+                  >
+                    {showMajorChips
+                      ? "Ẩn chọn khối"
+                      : `Chọn khối (${activeMajorBlockIds.length}/${gradedBlockGpas.length})`}
+                    <IconChevronDown size={13} />
+                  </button>
+                )}
               </div>
 
               {gradedBlockGpas.length > 0 ? (
-                <>
-                  <div className="major-gpa-chips" role="group" aria-label="Chọn khối tính Major GPA">
-                    {gradedBlockGpas.map((b) => {
-                      const pressed = activeMajorBlockIds.includes(b.id);
-                      return (
-                        <button
-                          key={b.id}
-                          type="button"
-                          className="chip-btn"
-                          aria-pressed={pressed}
-                          onClick={() => toggleMajorBlock(b.id)}
-                        >
-                          <span>{b.name}</span>
-                          <span className="mono tabular">{b.gpa4Round2.toFixed(2)}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {activeMajorBlockIds.length === 0 && (
-                    <p className="muted" style={{ margin: 0 }}>
-                      Chọn ít nhất một khối kiến thức để tính Major GPA.
-                    </p>
-                  )}
-                </>
+                showMajorChips && (
+                  <>
+                    <div className="major-gpa-chips" role="group" aria-label="Chọn khối tính Major GPA">
+                      {gradedBlockGpas.map((b) => {
+                        const pressed = activeMajorBlockIds.includes(b.id);
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            className="chip-btn"
+                            aria-pressed={pressed}
+                            onClick={() => toggleMajorBlock(b.id)}
+                          >
+                            <span>{b.name}</span>
+                            <span className="mono tabular">{b.gpa4Round2.toFixed(2)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {activeMajorBlockIds.length === 0 && (
+                      <p className="muted" style={{ margin: 0 }}>
+                        Chọn ít nhất một khối kiến thức để tính Major GPA.
+                      </p>
+                    )}
+                  </>
+                )
               ) : (
                 <p className="muted" style={{ margin: 0 }}>
                   Chưa có khối kiến thức nào có môn tính điểm.
