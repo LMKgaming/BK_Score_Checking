@@ -420,3 +420,91 @@ describe("TranscriptTab block GPAs and Major GPA calculator", () => {
     expect(/\p{Extended_Pictographic}/u.test(container.textContent || "")).toBe(false);
   });
 });
+
+describe("TranscriptTab surplus elective spillover and exclusion badges", () => {
+  it("renders spillover badge on passed attempt only, skips prior F attempts, and shows spillover notice without emojis or details", () => {
+    const courses = [
+      { maHocKy: "20241", maMonHoc: "CO3011", tenMonHoc: "Môn tự chọn chuyển TCTD", soTinChi: 3, diemSo: 3.0, diemChu: "F", diemDat: "0" },
+      { maHocKy: "20242", maMonHoc: "CO3011", tenMonHoc: "Môn tự chọn chuyển TCTD", soTinChi: 3, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "CO3012", tenMonHoc: "Môn tự chọn vượt trần", soTinChi: 3, diemSo: 3.2, diemChu: "F", diemDat: "0" },
+      { maHocKy: "20252", maMonHoc: "CO3012", tenMonHoc: "Môn tự chọn vượt trần", soTinChi: 3, diemSo: 6.0, diemChu: "C", diemDat: "1" },
+    ];
+    const blocks = [
+      {
+        id: "spec",
+        name: "Tự chọn chuyên ngành",
+        groupType: "Tự chọn",
+        isRequired: false,
+        completed: true,
+        requiredCredits: 0,
+        earnedCredits: 6,
+        courses: [
+          { maMonHoc: "CO3011", tenMonHoc: "Môn tự chọn chuyển TCTD", soTinChi: 3, diemSo: 7.5, diemChu: "B", passed: true },
+          { maMonHoc: "CO3012", tenMonHoc: "Môn tự chọn vượt trần", soTinChi: 3, diemSo: 6.0, diemChu: "C", passed: true },
+        ],
+      },
+    ];
+    const summary = {
+      spilledToFreeElectiveCourses: [{ maMonHoc: "CO3011", soTinChi: 3 }],
+      spilledToFreeElectiveCredits: 3,
+      excludedSurplusElectiveCourses: [{ maMonHoc: "CO3012", soTinChi: 3 }],
+      excludedSurplusElectiveCredits: 3,
+    };
+
+    const { container } = render(
+      <TranscriptTab
+        summary={summary}
+        transcriptCourses={courses}
+        ctdtBlocks={blocks}
+        outsideCtdt={[]}
+        defaultSemester="261"
+      />
+    );
+
+    expect(
+      screen.getByText(/Dự kiến chuyển 3 TC tự chọn chuyên ngành dư sang khối Tự chọn tự do/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Đã loại 3 TC tự chọn vượt định mức \(QĐ 1259 Khoản 15\.1\) khỏi GPA và TC tích lũy\./i)
+    ).toBeInTheDocument();
+
+    const rows = [...container.querySelectorAll("tbody tr")];
+    expect(rows).toHaveLength(4);
+
+    const co3011FailRow = rows.find((r) => r.textContent?.includes("CO3011") && r.textContent?.includes("3.0"));
+    const co3011PassRow = rows.find((r) => r.textContent?.includes("CO3011") && r.textContent?.includes("7.5"));
+    const co3012FailRow = rows.find((r) => r.textContent?.includes("CO3012") && r.textContent?.includes("3.2"));
+    const co3012PassRow = rows.find((r) => r.textContent?.includes("CO3012") && r.textContent?.includes("6.0"));
+
+    expect(co3011FailRow).toBeDefined();
+    expect(co3011PassRow).toBeDefined();
+    expect(co3012FailRow).toBeDefined();
+    expect(co3012PassRow).toBeDefined();
+
+    // CO3011 F attempt -> must NOT get Chuyển TCTD (dự kiến) or Vượt trần TC
+    expect(within(co3011FailRow).queryByText("Chuyển TCTD (dự kiến)")).toBeNull();
+    expect(within(co3011FailRow).queryByText("Vượt trần TC")).toBeNull();
+
+    // CO3011 B attempt -> gets Chuyển TCTD (dự kiến)
+    expect(within(co3011PassRow).getByText("Chuyển TCTD (dự kiến)")).toBeInTheDocument();
+    expect(within(co3011PassRow).queryByText("Vượt trần TC")).toBeNull();
+
+    // CO3012 F attempt -> must NOT get Vượt trần TC or Chuyển TCTD (dự kiến)
+    expect(within(co3012FailRow).queryByText("Vượt trần TC")).toBeNull();
+    expect(within(co3012FailRow).queryByText("Chuyển TCTD (dự kiến)")).toBeNull();
+
+    // CO3012 C attempt -> gets Vượt trần TC
+    expect(within(co3012PassRow).getByText("Vượt trần TC")).toBeInTheDocument();
+    expect(within(co3012PassRow).queryByText("Chuyển TCTD (dự kiến)")).toBeNull();
+
+    expect(container.querySelector("details")).toBeNull();
+    expect(/\p{Extended_Pictographic}/u.test(container.textContent || "")).toBe(false);
+
+    // Switch to Chương trình học and verify badge renders there too
+    fireEvent.click(screen.getByRole("button", { name: /^Chương trình học$/i }));
+    expect(screen.getByText("Chuyển TCTD (dự kiến)")).toBeInTheDocument();
+    expect(screen.getByText("Vượt trần TC")).toBeInTheDocument();
+    expect(container.querySelector("details")).toBeNull();
+    expect(/\p{Extended_Pictographic}/u.test(container.textContent || "")).toBe(false);
+  });
+});
