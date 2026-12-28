@@ -4,6 +4,7 @@ import {
   ENGLISH_CERTIFICATE_CONVERSION_2026,
   ENGLISH_CERTIFICATE_NOTE_2026,
   SOCIAL_WORK_DAYS_BY_YEAR,
+  SOCIAL_WORK_POLICY_NOTE_2026,
   evaluateGraduationMilestones,
 } from "@bksc/core";
 import { EASE_OUT } from "./MotionPrimitives.jsx";
@@ -55,6 +56,7 @@ export function MilestonesCard({
   gpaSummary = {},
   ctdtBlocks = [],
   transcriptCourses = [],
+  socialWork = null,
 }) {
   const studentId = String(profile?.mssv || "anon").trim() || "anon";
   const [manual, setManual] = useState(() => readManualState(studentId));
@@ -78,8 +80,9 @@ export function MilestonesCard({
         gpaSummary,
         ctdtBlocks,
         transcriptCourses,
+        socialWork,
       }),
-    [profile, gpaSummary, ctdtBlocks, transcriptCourses]
+    [profile, gpaSummary, ctdtBlocks, transcriptCourses, socialWork]
   );
 
   const {
@@ -94,11 +97,18 @@ export function MilestonesCard({
     gdqpCompleted,
     generalBlockCompleted,
     requiresMosExcel,
-    languageStandardText,
+    languageStandardShort,
+    socialWorkStatus,
   } = result;
 
   const progressFillPct = Math.round(creditProgressPct * 1000) / 10;
   const allGatesUnlocked = unlockGates.length > 0 && unlockGates.every((g) => g.unlocked);
+  const ctxhFillPct = socialWorkStatus.available
+    ? Math.min(
+        100,
+        Math.round((socialWorkStatus.totalDays / socialWorkStatus.graduationTarget) * 1000) / 10
+      )
+    : 0;
 
   const autoPills = [
     {
@@ -216,36 +226,113 @@ export function MilestonesCard({
         ))}
       </div>
 
-      {/* Optional manual self-check items persisted per MSSV */}
-      <div className="milestone-checks">
-        <label className="milestone-check-row">
+      {/* Cohesive Bento tiles for CTXH, language certificate & MOS Excel */}
+      <div className="milestone-extra-grid">
+        {socialWorkStatus.available ? (
+          <div className="milestone-tile">
+            <div className="row-between" style={{ gap: "0.4rem" }}>
+              <strong className="milestone-tile-title">Ngày CTXH</strong>
+              <span
+                className={`pill ${
+                  socialWorkStatus.meetsGraduation
+                    ? "pill-success"
+                    : socialWorkStatus.meetsThesisHk261
+                      ? "pill-info"
+                      : "pill-warn"
+                }`}
+              >
+                {socialWorkStatus.meetsGraduation
+                  ? "Đủ tốt nghiệp"
+                  : socialWorkStatus.meetsThesisHk261
+                    ? `Đủ ĐATN · thiếu ${socialWorkStatus.daysShortGraduation} ngày`
+                    : `Thiếu ${socialWorkStatus.daysShortThesisHk261} ngày ĐATN`}
+              </span>
+            </div>
+            <div className="milestone-tile-value mono">
+              {socialWorkStatus.totalDays}/{socialWorkStatus.graduationTarget} ngày
+            </div>
+            <div className="milestone-ctxh-bar" aria-hidden="true">
+              <span
+                className={`milestone-ctxh-fill ${
+                  socialWorkStatus.meetsGraduation
+                    ? "bg-success"
+                    : socialWorkStatus.meetsThesisHk261
+                      ? "bg-accent"
+                      : "bg-warn"
+                }`}
+                style={{ inlineSize: `${ctxhFillPct}%` }}
+              />
+            </div>
+            <div className="muted milestone-tile-sub">
+              ĐATN ≥ 10 ngày (HK261) · Theo năm từ HK262
+            </div>
+          </div>
+        ) : (
+          <label className={`milestone-tile milestone-tile-toggle ${manual.socialWork ? "is-checked" : ""}`}>
+            <input
+              type="checkbox"
+              className="sr-only"
+              checked={manual.socialWork}
+              onChange={() => toggleManual("socialWork")}
+            />
+            <div className="row-between" style={{ gap: "0.4rem" }}>
+              <span className="row" style={{ gap: "0.45rem" }}>
+                <span className="milestone-toggle-box" aria-hidden="true">
+                  {manual.socialWork && <IconCheck size={12} />}
+                </span>
+                <strong className="milestone-tile-title">Đủ 15 ngày CTXH</strong>
+              </span>
+              <span className={`pill ${manual.socialWork ? "pill-success" : "pill-neutral"}`}>
+                {manual.socialWork ? "Đã đạt" : "Tự đánh dấu"}
+              </span>
+            </div>
+            <div className="muted milestone-tile-sub">
+              ĐATN ≥ 10 ngày (HK261) · Tự đánh dấu
+            </div>
+          </label>
+        )}
+
+        <label className={`milestone-tile milestone-tile-toggle ${manual.langCert ? "is-checked" : ""}`}>
           <input
             type="checkbox"
+            className="sr-only"
             checked={manual.langCert}
             onChange={() => toggleManual("langCert")}
           />
-          <span>
-            Chứng chỉ ngoại ngữ quốc tế ({languageStandardText})
-          </span>
-        </label>
-
-        <label className="milestone-check-row">
-          <input
-            type="checkbox"
-            checked={manual.socialWork}
-            onChange={() => toggleManual("socialWork")}
-          />
-          <span>Đủ 15 ngày CTXH</span>
+          <div className="row-between" style={{ gap: "0.4rem" }}>
+            <span className="row" style={{ gap: "0.45rem" }}>
+              <span className="milestone-toggle-box" aria-hidden="true">
+                {manual.langCert && <IconCheck size={12} />}
+              </span>
+              <strong className="milestone-tile-title">Chứng chỉ ngoại ngữ quốc tế</strong>
+            </span>
+            <span className={`pill ${manual.langCert ? "pill-success" : "pill-neutral"}`}>
+              {manual.langCert ? "Đã có" : "Tự đánh dấu"}
+            </span>
+          </div>
+          <div className="muted milestone-tile-sub">{languageStandardShort}</div>
         </label>
 
         {requiresMosExcel && (
-          <label className="milestone-check-row">
+          <label className={`milestone-tile milestone-tile-toggle ${manual.mosExcel ? "is-checked" : ""}`}>
             <input
               type="checkbox"
+              className="sr-only"
               checked={manual.mosExcel}
               onChange={() => toggleManual("mosExcel")}
             />
-            <span>MOS Excel</span>
+            <div className="row-between" style={{ gap: "0.4rem" }}>
+              <span className="row" style={{ gap: "0.45rem" }}>
+                <span className="milestone-toggle-box" aria-hidden="true">
+                  {manual.mosExcel && <IconCheck size={12} />}
+                </span>
+                <strong className="milestone-tile-title">MOS Excel</strong>
+              </span>
+              <span className={`pill ${manual.mosExcel ? "pill-success" : "pill-neutral"}`}>
+                {manual.mosExcel ? "Đã có" : "Tự đánh dấu"}
+              </span>
+            </div>
+            <div className="muted milestone-tile-sub">Bắt buộc khi đăng ký ĐATN/KLTN</div>
           </label>
         )}
       </div>
@@ -302,11 +389,15 @@ export function MilestonesCard({
 
           <div className="milestone-ctxh-wrap">
             <span className="bento-label">Định mức ngày công tác xã hội (CTXH) theo năm</span>
+            <p className="milestone-ref-note">{SOCIAL_WORK_POLICY_NOTE_2026}</p>
             <div className="milestone-ctxh-list">
               {SOCIAL_WORK_DAYS_BY_YEAR.map((entry) => (
                 <span key={entry.year} className="milestone-ctxh-item">
                   <strong>{entry.label}</strong>:
-                  <span className="mono">{entry.minDays} ngày</span>
+                  <span className="mono">
+                    {entry.minDays} ngày
+                    {entry.hk261MinDays ? ` (HK261: ${entry.hk261MinDays} ngày)` : ""}
+                  </span>
                 </span>
               ))}
             </div>

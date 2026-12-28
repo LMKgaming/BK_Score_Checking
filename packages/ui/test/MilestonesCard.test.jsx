@@ -116,13 +116,57 @@ describe("MilestonesCard", () => {
     const summaryEl = details.querySelector("summary");
     fireEvent.click(summaryEl);
 
-    expect(within(details).getByText(/TOEFL iBT Home Edition/i)).toBeInTheDocument();
+    expect(within(details).getByText("TOEFL iBT Home Edition", { exact: false })).toBeInTheDocument();
     expect(within(details).getByText("785")).toBeInTheDocument();
     expect(within(details).getByText("Grade C/B/A")).toBeInTheDocument();
     expect(within(details).getByText("Level B2")).toBeInTheDocument();
+    expect(within(details).getByText(/HĐHV HK252/i)).toBeInTheDocument();
     expect(within(details).getByText("Năm 4 / ĐATN")).toBeInTheDocument();
-    expect(within(details).getByText(/15 ngày/i)).toBeInTheDocument();
+    expect(within(details).getByText(/HK261: 10 ngày/i)).toBeInTheDocument();
+    expect(within(details).getByText("15 ngày")).toBeInTheDocument();
     expect(/\p{Extended_Pictographic}/u.test(container.textContent || "")).toBe(false);
+  });
+
+  it("renders live CTXH Bento tile (no checkbox) and concise K23 CQ language standard", () => {
+    const { container, rerender } = render(
+      <MilestonesCard
+        profile={{ mssv: "2310001", programName: "Khoa học Máy tính" }}
+        gpaSummary={{ earnedCredits: 90, requiredCredits: 128, gradedCredits: 80, gpa4Round2: 3.1 }}
+        ctdtBlocks={[]}
+        transcriptCourses={BASE_COURSES}
+        socialWork={{ totalDays: 12.5, activityCount: 8 }}
+      />
+    );
+
+    expect(screen.getByText("12.5/15 ngày")).toBeInTheDocument();
+    expect(screen.getByText(/Đủ ĐATN/i)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /CTXH/i })).toBeNull();
+    expect(screen.getByText("TOEIC 600 L&R + 200 S&W")).toBeInTheDocument();
+    expect(screen.queryByText(/K18/)).toBeNull();
+    expect(screen.queryByText(/K19/)).toBeNull();
+    expect(/\p{Extended_Pictographic}/u.test(container.textContent || "")).toBe(false);
+
+    rerender(
+      <MilestonesCard
+        profile={{ mssv: "2310001", programName: "Khoa học Máy tính" }}
+        gpaSummary={{ earnedCredits: 90, requiredCredits: 128, gradedCredits: 80, gpa4Round2: 3.1 }}
+        ctdtBlocks={[]}
+        transcriptCourses={BASE_COURSES}
+        socialWork={{ totalDays: 15, activityCount: 10 }}
+      />
+    );
+    expect(screen.getByText("Đủ tốt nghiệp")).toBeInTheDocument();
+
+    rerender(
+      <MilestonesCard
+        profile={{ mssv: "2310001", programName: "Khoa học Máy tính" }}
+        gpaSummary={{ earnedCredits: 90, requiredCredits: 128, gradedCredits: 80, gpa4Round2: 3.1 }}
+        ctdtBlocks={[]}
+        transcriptCourses={BASE_COURSES}
+        socialWork={{ totalDays: 8, activityCount: 5 }}
+      />
+    );
+    expect(screen.getByText("Thiếu 2 ngày ĐATN")).toBeInTheDocument();
   });
 
   it("renders 'Chưa đủ dữ liệu' instead of 'Thiếu 0 TC' when requiredCredits is 0", () => {

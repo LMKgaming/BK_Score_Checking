@@ -4,7 +4,10 @@ import {
   ENGLISH_CERTIFICATE_NOTE_2026,
   GRADUATION_LANGUAGE_STANDARDS,
   SOCIAL_WORK_DAYS_BY_YEAR,
+  SOCIAL_WORK_POLICY_NOTE_2026,
+  SOCIAL_WORK_THRESHOLDS,
   evaluateGraduationMilestones,
+  getCohortLanguageStandard,
 } from "../src/index.js";
 
 describe("graduationChecklist constants (QĐ 1260 & PL1 27/05/2026)", () => {
@@ -84,13 +87,35 @@ describe("graduationChecklist constants (QĐ 1260 & PL1 27/05/2026)", () => {
     expect(GRADUATION_LANGUAGE_STANDARDS.VLVH).toContain("TOEIC 600 L&R");
     expect(GRADUATION_LANGUAGE_STANDARDS.DTTXA).toBe(GRADUATION_LANGUAGE_STANDARDS.VLVH);
 
+    expect(SOCIAL_WORK_THRESHOLDS).toEqual({
+      thesisRegisterHk261: 10,
+      thesisRegisterFromHk262: 12,
+      graduation: 15,
+    });
+    expect(SOCIAL_WORK_POLICY_NOTE_2026).toContain("HĐHV HK252 (09/04/2026)");
+    expect(SOCIAL_WORK_POLICY_NOTE_2026).toContain("HK261");
+    expect(SOCIAL_WORK_POLICY_NOTE_2026).toContain("10 ngày");
+
     expect(SOCIAL_WORK_DAYS_BY_YEAR).toEqual([
       { year: 1, label: "Năm 1", minDays: 0 },
       { year: 2, label: "Năm 2", minDays: 4 },
       { year: 3, label: "Năm 3", minDays: 8 },
-      { year: 4, label: "Năm 4 / ĐATN", minDays: 12 },
+      { year: 4, label: "Năm 4 / ĐATN", minDays: 12, hk261MinDays: 10 },
       { year: "grad", label: "Tốt nghiệp", minDays: 15 },
     ]);
+  });
+
+  it("returns concise cohort-specific language standards via getCohortLanguageStandard", () => {
+    expect(getCohortLanguageStandard("CQ", 2023)).toBe("TOEIC 600 L&R + 200 S&W");
+    expect(getCohortLanguageStandard("CQ", 2019)).toBe("TOEIC 550 L&R + 200 S&W");
+    expect(getCohortLanguageStandard("CQ", 2018)).toBe("TOEIC 500 L&R + 200 S&W");
+    expect(getCohortLanguageStandard("CTTA", 2023)).toBe(
+      "IELTS 6.0 / PTE 52 / TOEFL iBT 79 / TOEIC 730+280"
+    );
+    expect(getCohortLanguageStandard("PFIEV", 2022)).toBe("TOEIC 700 L&R + 245 S&W & DELF/TCF B1");
+    expect(getCohortLanguageStandard("CTHNB", 2023)).toBe("JLPT N3 (tiếng Nhật)");
+    expect(getCohortLanguageStandard("VLVH", 2021)).toBe("TOEIC 600 L&R + 200 S&W");
+    expect(getCohortLanguageStandard("VLVH", 2018)).toBe("TOEIC 450 L&R");
   });
 });
 
@@ -287,5 +312,72 @@ describe("evaluateGraduationMilestones", () => {
       }).requiresMosExcel
     ).toBe(true);
     expect(evaluateGraduationMilestones({ profile: { mssv: "2510001" } }).requiresMosExcel).toBe(false);
+  });
+
+  it("evaluates socialWorkStatus and languageStandardShort for live vs null socialWork", () => {
+    const at8 = evaluateGraduationMilestones({
+      profile: { mssv: "2310001", programName: "Khoa học Máy tính" },
+      socialWork: { totalDays: 8, activityCount: 5 },
+    });
+    expect(at8.languageStandardShort).toBe("TOEIC 600 L&R + 200 S&W");
+    expect(at8.socialWorkStatus).toEqual({
+      available: true,
+      totalDays: 8,
+      activityCount: 5,
+      graduationTarget: 15,
+      thesisTargetHk261: 10,
+      thesisTargetFromHk262: 12,
+      meetsGraduation: false,
+      meetsThesisHk261: false,
+      meetsThesisFromHk262: false,
+      daysShortGraduation: 7,
+      daysShortThesisHk261: 2,
+    });
+
+    const at115 = evaluateGraduationMilestones({
+      profile: { mssv: "2310001" },
+      socialWork: { totalDays: 11.5, activityCount: 7 },
+    });
+    expect(at115.socialWorkStatus).toMatchObject({
+      available: true,
+      totalDays: 11.5,
+      meetsGraduation: false,
+      meetsThesisHk261: true,
+      meetsThesisFromHk262: false,
+      daysShortGraduation: 3.5,
+      daysShortThesisHk261: 0,
+    });
+
+    const at155 = evaluateGraduationMilestones({
+      profile: { mssv: "2310001" },
+      socialWork: { totalDays: 15.5, activityCount: 10 },
+    });
+    expect(at155.socialWorkStatus).toMatchObject({
+      available: true,
+      totalDays: 15.5,
+      meetsGraduation: true,
+      meetsThesisHk261: true,
+      meetsThesisFromHk262: true,
+      daysShortGraduation: 0,
+      daysShortThesisHk261: 0,
+    });
+
+    const offline = evaluateGraduationMilestones({
+      profile: { mssv: "2310001" },
+      socialWork: null,
+    });
+    expect(offline.socialWorkStatus).toEqual({
+      available: false,
+      totalDays: null,
+      activityCount: 0,
+      graduationTarget: 15,
+      thesisTargetHk261: 10,
+      thesisTargetFromHk262: 12,
+      meetsGraduation: false,
+      meetsThesisHk261: false,
+      meetsThesisFromHk262: false,
+      daysShortGraduation: 15,
+      daysShortThesisHk261: 10,
+    });
   });
 });

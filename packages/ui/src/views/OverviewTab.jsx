@@ -48,6 +48,7 @@ export function OverviewTab({
   projectedSemesters = [],
   ctdtBlocks = [],
   transcriptCourses = [],
+  socialWork = null,
 }) {
   const hasGraded = (Number(summary.gradedCredits) || 0) > 0;
   const standing = getCurrentStanding(summary.gpa4Round2, summary.gradedCredits);
@@ -310,6 +311,7 @@ export function OverviewTab({
         gpaSummary={summary}
         ctdtBlocks={ctdtBlocks}
         transcriptCourses={transcriptCourses}
+        socialWork={socialWork}
       />
     </div>
   );

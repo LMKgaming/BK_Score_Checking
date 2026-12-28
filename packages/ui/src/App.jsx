@@ -489,6 +489,7 @@ export function App({ dataSource, variant = "web" }) {
             projectedSemesters={projectedSemesters}
             ctdtBlocks={bundle.ctdtBlocks}
             transcriptCourses={bundle.transcriptCourses}
+            socialWork={bundle.socialWork ?? null}
           />
         </AnimatedPanel>
 
