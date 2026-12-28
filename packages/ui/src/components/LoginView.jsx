@@ -7,6 +7,7 @@ import { IconBkMark, IconEye, IconEyeOff, IconMoon, IconSun } from "./Icons.jsx"
 export function LoginView({
   dataSource,
   onAuthenticated,
+  onStartDemo,
   loading,
   error,
   effectiveScheme = "light",
@@ -80,6 +81,16 @@ export function LoginView({
               >
                 {loading ? "Đang tải..." : "Thử lại"}
               </motion.button>
+              {onStartDemo && (
+                <motion.button
+                  type="button"
+                  className="btn btn-quiet"
+                  whileTap={{ scale: 0.98 }}
+                  onClick={onStartDemo}
+                >
+                  Xem thử với dữ liệu mẫu
+                </motion.button>
+              )}
             </div>
           </section>
         </motion.div>
@@ -190,6 +201,16 @@ export function LoginView({
               >
                 {loading ? "Đang đăng nhập..." : "Đăng nhập MyBK"}
               </motion.button>
+              {onStartDemo && (
+                <motion.button
+                  type="button"
+                  className="btn"
+                  whileTap={{ scale: 0.98 }}
+                  onClick={onStartDemo}
+                >
+                  Xem thử với dữ liệu mẫu
+                </motion.button>
+              )}
             </form>
 
             <p className="login-foot">

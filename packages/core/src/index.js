@@ -8,3 +8,4 @@ export * from "./mybkClient.js";
 export * from "./tuitionRules.js";
 export * from "./roadmapSimulator.js";
 export * from "./graduationChecklist.js";
+export * from "./demoData.js";

@@ -21,6 +21,7 @@ BK Score & GPA Planner giúp sinh viên Trường Đại học Bách Khoa (ĐHQG
 - **Giả lập kịch bản điểm (What-if)**: Thêm môn sắp học theo khối kiến thức còn thiếu, chọn học cải thiện các môn điểm thấp để xem GPA thay đổi tức thì, hỗ trợ lưu và xuất/nhập kịch bản.
 - **Xem điểm sớm**: Kiểm tra điểm thành phần và điểm tổng kết học kỳ mới nhất từ hệ thống bảng điểm cũ, có thể bật/tắt ghép điểm sớm vào GPA dự kiến.
 - **Không cần nhập mật khẩu**: Chỉ đọc phiên đăng nhập hiện có sau khi bạn tự đăng nhập trên trang xác thực chính thức của trường. Mọi xử lý diễn ra trực tiếp trên thiết bị của bạn.
+- **Chế độ dữ liệu mẫu**: Nút **Xem thử với dữ liệu mẫu** cho phép người mới và đội kiểm duyệt trải nghiệm toàn bộ giao diện, biểu đồ, bộ thử điểm và bảng điểm mà không cần tài khoản MyBK.
 
 ### English
 BK Score & GPA Planner helps HCMUT students track exact grades and plan graduation honors right beside MyBK:
@@ -30,6 +31,7 @@ BK Score & GPA Planner helps HCMUT students track exact grades and plan graduati
 - **What-if grade simulator**: Add upcoming courses from unfinished curriculum blocks and try retaking lower-graded courses to see projected GPA updates immediately. Save or export/import scenarios anytime.
 - **Early grade viewer**: Inspect component and final grades before full synchronization, with an optional toggle to include them in GPA projections.
 - **No password entered into the extension**: Works directly from your existing signed-in MyBK session. Everything runs locally in your browser with no external server.
+- **Built-in Demo Mode**: Click **Xem thử với dữ liệu mẫu** to explore the full dashboard, charts, simulator, and transcript with synthetic data — no MyBK account required (ideal for first-time users and store reviewers).
 
 ## Permissions Justification
 
