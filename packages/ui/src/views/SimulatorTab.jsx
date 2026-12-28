@@ -657,6 +657,8 @@ export function SimulatorTab({
       {statusMsg && <div className="notice notice-info">{statusMsg}</div>}
 
       <ScenarioComparison
+        profile={profile}
+        studentId={studentId}
         scenarios={scenarios}
         activeId={activeScenario.id}
         baselineId={baselineId}

@@ -1,10 +1,12 @@
 import React, { useMemo } from "react";
 import {
+  buildScenarioComparisonCsv,
   compareScenarios,
   formatSemesterLabel,
   parseStudentProgramInfo,
 } from "@bksc/core";
-import { IconCopy, IconEdit, IconTrash } from "./Icons.jsx";
+import { IconCopy, IconDownload, IconEdit, IconTrash } from "./Icons.jsx";
+import { downloadCsvFile } from "./downloadCsv.js";
 
 export const MAX_SCENARIOS = 4;
 
@@ -130,6 +132,8 @@ function renderStatusPill(row) {
 }
 
 export function ScenarioComparison({
+  profile,
+  studentId,
   scenarios = [],
   activeId,
   baselineId,
@@ -191,6 +195,23 @@ export function ScenarioComparison({
           >
             <IconTrash size={14} />
             Xóa kịch bản
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-quiet"
+            onClick={() => {
+              const id =
+                studentId && studentId !== "anon"
+                  ? studentId
+                  : profile?.mssv || studentId || "student";
+              downloadCsvFile(
+                `bk-roadmap-${id}.csv`,
+                buildScenarioComparisonCsv({ profile, comparisons: comparisonRows })
+              );
+            }}
+          >
+            <IconDownload size={14} />
+            Xuất CSV
           </button>
           {extraActions}
         </div>
