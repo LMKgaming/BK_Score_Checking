@@ -3285,7 +3285,7 @@ h3 {
 .milestone-tile-toggle.is-checked .milestone-toggle-box {
   border-color: var(--emerald);
   background: var(--emerald);
-  color: #ffffff;
+  color: var(--accent-contrast);
 }
 
 .milestone-ctxh-bar {
