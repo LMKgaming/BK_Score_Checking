@@ -164,6 +164,10 @@
   --radius-xl: 20px;
   --radius: 16px;
   --radius-sm: 10px;
+  --ctrl-h-sm: 34px;
+  --ctrl-h-md: 40px;
+  --ctrl-h-lg: 44px;
+  --ctrl-radius: 10px;
 }
 
 :root[data-theme="light"] {
@@ -1093,19 +1097,30 @@ h3 {
 .icon-btn {
   display: inline-grid;
   place-items: center;
-  inline-size: 38px;
-  block-size: 38px;
-  border-radius: var(--radius-sm);
+  inline-size: var(--ctrl-h-md);
+  block-size: var(--ctrl-h-md);
+  border-radius: var(--ctrl-radius);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
-  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.icon-btn-sm {
+  inline-size: var(--ctrl-h-sm);
+  block-size: var(--ctrl-h-sm);
 }
 
 .icon-btn:hover:not(:disabled) {
   background: var(--surface-alt);
   color: var(--text);
   border-color: var(--border);
+}
+
+.icon-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent);
 }
 
 .icon-btn:disabled {
@@ -1125,19 +1140,32 @@ h3 {
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  padding: 0.5rem 0.95rem;
-  border-radius: var(--radius-sm);
+  min-block-size: var(--ctrl-h-md);
+  padding: 0 0.95rem;
+  border-radius: var(--ctrl-radius);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
   font-size: 0.85rem;
   font-weight: 600;
+  line-height: 1.25;
   white-space: nowrap;
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 120ms ease;
 }
 
 .btn:hover:not(:disabled) {
   background: var(--surface-alt);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent);
 }
 
 .btn:disabled {
@@ -1149,14 +1177,23 @@ h3 {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
   color: #ffffff;
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--accent-strong) 55%, transparent);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent-strong) 88%, #ffffff);
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--accent-strong) 55%, transparent);
+}
+
+.btn-primary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent);
 }
 
 .btn-lg {
-  padding: 0.65rem 1.15rem;
+  min-block-size: var(--ctrl-h-lg);
+  padding: 0 1.2rem;
   font-size: 0.92rem;
 }
 
@@ -1164,17 +1201,19 @@ h3 {
   border-color: transparent;
   background: transparent;
   color: var(--text-muted);
+  box-shadow: none;
 }
 
 .btn-quiet:hover:not(:disabled) {
   background: var(--surface-alt);
+  border-color: var(--border);
   color: var(--text);
 }
 
 .btn-sm {
-  padding: 0.36rem 0.72rem;
+  min-block-size: var(--ctrl-h-sm);
+  padding: 0 0.72rem;
   font-size: 0.81rem;
-  min-block-size: 36px;
 }
 
 .btn-danger-text {
@@ -1183,6 +1222,8 @@ h3 {
 
 .btn-danger-text:hover:not(:disabled) {
   background: var(--danger-bg);
+  color: var(--danger-fg);
+  border-color: color-mix(in srgb, var(--danger-fg) 24%, transparent);
 }
 
 /* Status Dots & Pills */
@@ -2035,12 +2076,12 @@ h3 {
   align-items: center;
   gap: 0.3rem;
   padding: 0.32rem 0.68rem;
-  min-block-size: 34px;
+  min-block-size: 32px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 500;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
@@ -2263,16 +2304,19 @@ h3 {
   gap: 0.34rem;
 }
 
-.field label {
-  font-size: 0.83rem;
+.field label,
+.field > span {
+  font-size: 0.8rem;
   font-weight: 600;
+  color: var(--text-muted);
 }
 
 .input {
   inline-size: 100%;
+  min-block-size: var(--ctrl-h-md);
   padding: 0.56rem 0.76rem;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--ctrl-radius);
   background: var(--surface);
   color: var(--text);
   transition: border-color 150ms ease, box-shadow 150ms ease;
@@ -2289,7 +2333,8 @@ h3 {
 }
 
 .input-sm {
-  padding: 0.36rem 0.62rem;
+  min-block-size: var(--ctrl-h-sm);
+  padding: 0.3rem 0.62rem;
   font-size: 0.82rem;
 }
 
@@ -2300,9 +2345,10 @@ h3 {
   justify-content: space-between;
   gap: 0.55rem;
   inline-size: 100%;
+  min-block-size: var(--ctrl-h-md);
   padding: 0.48rem 0.72rem;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--ctrl-radius);
   background: var(--surface);
   color: var(--text);
   font-size: 0.85rem;
@@ -2313,9 +2359,14 @@ h3 {
 }
 
 .bk-select-sm {
-  padding: 0.36rem 0.68rem;
-  min-block-size: 36px;
+  min-block-size: var(--ctrl-h-sm);
+  padding: 0.3rem 0.68rem;
   font-size: 0.82rem;
+}
+
+.bk-select option {
+  background: var(--surface);
+  color: var(--text);
 }
 
 .bk-select:hover {
@@ -2653,12 +2704,12 @@ h3 {
 
 .scenario-pill {
   padding: 0.36rem 0.78rem;
-  min-block-size: 34px;
+  min-block-size: 32px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 0.81rem;
+  font-size: 0.8rem;
   font-weight: 500;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
