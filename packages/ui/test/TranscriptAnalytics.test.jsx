@@ -179,6 +179,42 @@ describe("TranscriptTab semester summary bar", () => {
     expect(within(barAfter).getByText("Giỏi")).toBeInTheDocument();
     expect(within(barAfter).getByText("Chưa đủ 14 TC tính điểm (8 TC)")).toBeInTheDocument();
   });
+
+  it("treats a graduation-block course scoring D+ (5.2) as failed and disqualifies KKHT in semester summary", () => {
+    const gradCourses = [
+      { maHocKy: "20252", maMonHoc: "CO4001", tenMonHoc: "Chuyên đề tốt nghiệp", soTinChi: 10, diemSo: 9.5, diemChu: "A+", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "CO4033", tenMonHoc: "Đồ án tốt nghiệp", soTinChi: 4, diemSo: 5.2, diemChu: "D+", diemDat: "1" },
+    ];
+    const gradBlocks = [
+      {
+        id: "grad",
+        name: "Tốt nghiệp",
+        groupType: "Bắt buộc",
+        completed: false,
+        requiredCredits: 4,
+        earnedCredits: 0,
+        courses: [
+          { maMonHoc: "CO4033", tenMonHoc: "Đồ án tốt nghiệp", soTinChi: 4, diemSo: 5.2, diemChu: "D+", passed: false },
+        ],
+      },
+    ];
+
+    const { container } = render(
+      <TranscriptTab
+        transcriptCourses={gradCourses}
+        ctdtBlocks={gradBlocks}
+        outsideCtdt={[]}
+        defaultSemester="261"
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(/Lọc theo học kỳ/i), { target: { value: "20252" } });
+    const bar = container.querySelector(".sem-summary-bar");
+    expect(bar).not.toBeNull();
+    expect(within(bar).getByText("10/14 TC đạt")).toBeInTheDocument();
+    expect(within(bar).getByText(/4 TC rớt/)).toBeInTheDocument();
+    expect(within(bar).getByText("Chưa đủ chuẩn KKHT")).toBeInTheDocument();
+  });
 });
 
 describe("TranscriptTab block GPAs and Major GPA calculator", () => {

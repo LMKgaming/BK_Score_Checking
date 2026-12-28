@@ -6,6 +6,7 @@ import {
   calculateMajorGpa,
   calculateSemesterSummary,
   deduplicateCourses,
+  isGraduationCourse,
   makeGradeCourseKey,
   parseSemesterNumeric,
 } from "@bksc/core";
@@ -156,7 +157,10 @@ export function TranscriptTab({
       const key = `${c.maHocKy}_${code}`;
       officialKeys.add(key);
       const match = earlyByKey.get(key);
-      return match?.components?.length ? { ...c, components: match.components } : c;
+      const requiresMinC = isGraduationCourse(c, ctdtBlocks);
+      return match?.components?.length
+        ? { ...c, components: match.components, requiresMinC }
+        : { ...c, requiresMinC };
     });
 
     const extras = [];
@@ -165,7 +169,7 @@ export function TranscriptTab({
       const sem5 = toSem5(eg?.maHocKy || loadedEarlySemester);
       const key = `${sem5}_${code}`;
       if (!code || !sem5 || officialKeys.has(key)) continue;
-      extras.push({
+      const row = {
         maHocKy: sem5,
         maMonHoc: code,
         tenMonHoc: eg.tenMonHoc || code,
@@ -174,11 +178,13 @@ export function TranscriptTab({
         diemChu: eg.diemChu || "--",
         isEarlyRow: true,
         components: eg.components || [],
-      });
+      };
+      row.requiresMinC = isGraduationCourse(row, ctdtBlocks);
+      extras.push(row);
     }
 
     return [...extras, ...enriched];
-  }, [transcriptCourses, earlyGrades, loadedEarlySemester]);
+  }, [transcriptCourses, earlyGrades, loadedEarlySemester, ctdtBlocks]);
 
   const semesterSummary = useMemo(() => {
     if (semFilter === "ALL" || semFilter === "BL") return null;
@@ -601,7 +607,7 @@ export function TranscriptTab({
                       Xét: {majorGpa.gpa4Round2.toFixed(2)}
                     </span>
                     <span className="muted mono tabular">
-                      Hệ 10: {majorGpa.gpa10Exact.toFixed(2)}
+                      Hệ 10: {majorGpa.gpa10Round2.toFixed(2)}
                     </span>
                   </div>
                 </div>

@@ -3344,7 +3344,7 @@ h3 {
   .tabs-bar,
   .segmented,
   .no-print,
-  button,
+  button:not(.ctdt-block-btn):not(.chip-btn):not(.scenario-pill),
   .btn,
   .icon-btn,
   input[type="search"],
