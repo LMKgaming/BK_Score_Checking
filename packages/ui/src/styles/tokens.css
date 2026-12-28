@@ -492,8 +492,8 @@ h3 {
   }
 
   .icon-btn {
-    inline-size: 40px;
-    block-size: 40px;
+    inline-size: var(--ctrl-h-md);
+    block-size: var(--ctrl-h-md);
   }
 }
 
@@ -2076,7 +2076,7 @@ h3 {
   align-items: center;
   gap: 0.3rem;
   padding: 0.32rem 0.68rem;
-  min-block-size: 32px;
+  min-block-size: var(--ctrl-h-sm);
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
@@ -2704,7 +2704,7 @@ h3 {
 
 .scenario-pill {
   padding: 0.36rem 0.78rem;
-  min-block-size: 32px;
+  min-block-size: var(--ctrl-h-sm);
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
