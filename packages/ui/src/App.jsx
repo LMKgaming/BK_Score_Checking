@@ -344,6 +344,17 @@ export function App({ dataSource, variant = "web" }) {
     }
   };
 
+  const handleFetchSemesterDetails = useCallback(
+    async (sem3) => {
+      if (isDemoModeRef.current) {
+        return createDemoEarlyGrades(sem3);
+      }
+      const list = await dataSource?.fetchEarlyGrades?.(sem3);
+      return Array.isArray(list) ? list : [];
+    },
+    [dataSource]
+  );
+
   const effectiveSummary = useMemo(() => {
     if (!bundle) return null;
     if (!mergeEarlyEnabled || earlyGrades.length === 0) return bundle.gpaSummary;
@@ -524,6 +535,7 @@ export function App({ dataSource, variant = "web" }) {
             mergeEarlyEnabled={mergeEarlyEnabled}
             onToggleMergeEarly={setMergeEarlyEnabled}
             onFetchEarly={handleFetchEarly}
+            onFetchSemesterDetails={handleFetchSemesterDetails}
             updatedCourseKeys={updatedCourseKeys}
           />
         </AnimatedPanel>
