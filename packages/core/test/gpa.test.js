@@ -394,6 +394,202 @@ describe("calculateExactGpa", () => {
     expect(res.excludedSurplusElectiveCourses).toHaveLength(20);
     expect(res.gpa4Exact).toBeCloseTo((4 * 3.0 + 3 * 4.0 + 3 * 4.0) / 10, 4);
   });
+
+  it("spills surplus specialized elective credits into free elective deficit when deficit is larger", () => {
+    const courses = [
+      { maHocKy: "20241", maMonHoc: "REQ1", tenMonHoc: "Bắt buộc", soTinChi: 4, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+      { maHocKy: "20241", maMonHoc: "EL1", tenMonHoc: "TC Chuyên ngành 1", soTinChi: 3, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "EL2", tenMonHoc: "TC Chuyên ngành 2", soTinChi: 3, diemSo: 8.2, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "EL3", tenMonHoc: "TC Chuyên ngành 3", soTinChi: 3, diemSo: 6.0, diemChu: "C", diemDat: "1" },
+    ];
+    const ctdtBlocks = [
+      { id: "req", name: "Cơ sở ngành", isRequired: true, requiredCredits: 4, courses: [{ maMonHoc: "REQ1" }] },
+      {
+        id: "spec",
+        name: "Tự chọn chuyên ngành",
+        isRequired: false,
+        requiredCredits: 6,
+        courses: [{ maMonHoc: "EL1" }, { maMonHoc: "EL2" }, { maMonHoc: "EL3" }],
+      },
+      {
+        id: "free",
+        name: "Tự chọn tự do",
+        isRequired: false,
+        requiredCredits: 9,
+        earnedCredits: 3,
+        courses: [],
+      },
+    ];
+
+    const res = calculateExactGpa(courses, { requiredCredits: 19 }, { ctdtBlocks });
+    expect(res.spilledToFreeElectiveCredits).toBe(3);
+    expect(res.spilledToFreeElectiveCourses.map((c) => c.maMonHoc)).toEqual(["EL3"]);
+    expect(res.excludedSurplusElectiveCredits).toBe(0);
+    expect(res.excludedSurplusElectiveCourses).toEqual([]);
+    expect(res.gradedCredits).toBe(13);
+    expect(res.earnedCredits).toBe(13);
+    expect(res.gpa4Exact).toBeCloseTo((4 * 3.0 + 3 * 4.0 + 3 * 3.5 + 3 * 2.0) / 13, 4);
+  });
+
+  it("partially spills surplus specialized electives to meet free elective deficit and excludes remainder", () => {
+    const courses = [
+      { maHocKy: "20241", maMonHoc: "REQ1", tenMonHoc: "Bắt buộc", soTinChi: 3, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20241", maMonHoc: "FREE1", tenMonHoc: "Tự do 1", soTinChi: 3, diemSo: 8.0, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20241", maMonHoc: "EL1", tenMonHoc: "TC CN 1", soTinChi: 3, diemSo: 9.2, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "EL2", tenMonHoc: "TC CN 2", soTinChi: 3, diemSo: 8.2, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "EL3", tenMonHoc: "TC CN 3", soTinChi: 3, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "EL4", tenMonHoc: "TC CN 4", soTinChi: 3, diemSo: 6.0, diemChu: "C", diemDat: "1" },
+    ];
+    const ctdtBlocks = [
+      { id: "req", name: "Cơ sở ngành", isRequired: true, requiredCredits: 3, courses: [{ maMonHoc: "REQ1" }] },
+      {
+        id: "spec",
+        name: "Tự chọn chuyên ngành",
+        isRequired: false,
+        requiredCredits: 6,
+        courses: [{ maMonHoc: "EL1" }, { maMonHoc: "EL2" }, { maMonHoc: "EL3" }, { maMonHoc: "EL4" }],
+      },
+      {
+        id: "free",
+        name: "Tự chọn tự do",
+        isRequired: false,
+        requiredCredits: 6,
+        earnedCredits: 3,
+        courses: [{ maMonHoc: "FREE1" }],
+      },
+    ];
+
+    const res = calculateExactGpa(courses, { requiredCredits: 15 }, { ctdtBlocks });
+    expect(res.spilledToFreeElectiveCredits).toBe(3);
+    expect(res.spilledToFreeElectiveCourses.map((c) => c.maMonHoc)).toEqual(["EL3"]);
+    expect(res.excludedSurplusElectiveCredits).toBe(3);
+    expect(res.excludedSurplusElectiveCourses.map((c) => c.maMonHoc)).toEqual(["EL4"]);
+    expect(res.gradedCredits).toBe(15);
+    expect(res.gpa4Exact).toBeCloseTo((3 * 4.0 + 3 * 3.5 + 3 * 4.0 + 3 * 3.5 + 3 * 3.0) / 15, 4);
+  });
+
+  it("enforces minimal cover when spilling over so extra high-grade surplus courses are never pulled beyond free deficit", () => {
+    const courses = [
+      { maHocKy: "20241", maMonHoc: "REQ1", tenMonHoc: "Bắt buộc", soTinChi: 3, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      // Block 1 (req 3 TC): B1_A picked, leaving B1_S1 (B+=3.5) and B1_S2 (B+=3.5) as surplus
+      { maHocKy: "20241", maMonHoc: "B1_A", tenMonHoc: "CN1 A", soTinChi: 3, diemSo: 9.1, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "B1_S1", tenMonHoc: "CN1 B+ cao", soTinChi: 3, diemSo: 8.4, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "B1_S2", tenMonHoc: "CN1 B+ thấp", soTinChi: 3, diemSo: 8.1, diemChu: "B+", diemDat: "1" },
+      // Block 2 (req 6 TC): picks 2 C courses, pulling running base GPA down to exact 3.0
+      { maHocKy: "20251", maMonHoc: "B2_C1", tenMonHoc: "CN2 C1", soTinChi: 3, diemSo: 6.0, diemChu: "C", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "B2_C2", tenMonHoc: "CN2 C2", soTinChi: 3, diemSo: 6.2, diemChu: "C", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "B2_D1", tenMonHoc: "CN2 D1", soTinChi: 3, diemSo: 4.5, diemChu: "D", diemDat: "1" },
+    ];
+    const ctdtBlocks = [
+      { id: "req", name: "Cơ sở ngành", isRequired: true, requiredCredits: 3, courses: [{ maMonHoc: "REQ1" }] },
+      {
+        id: "spec1",
+        name: "Tự chọn chuyên ngành 1",
+        isRequired: false,
+        requiredCredits: 3,
+        courses: [{ maMonHoc: "B1_A" }, { maMonHoc: "B1_S1" }, { maMonHoc: "B1_S2" }],
+      },
+      {
+        id: "spec2",
+        name: "Tự chọn chuyên ngành 2",
+        isRequired: false,
+        requiredCredits: 6,
+        courses: [{ maMonHoc: "B2_C1" }, { maMonHoc: "B2_C2" }, { maMonHoc: "B2_D1" }],
+      },
+      {
+        id: "free",
+        name: "Tự chọn tự do",
+        isRequired: false,
+        requiredCredits: 3,
+        earnedCredits: 0,
+        courses: [],
+      },
+    ];
+
+    // Running base before Step 2 = (3*4 + 3*4 + 6*2) / 12 = 3.0; both B1_S1 and B1_S2 (3.5) > 3.0.
+    // Minimal cover for 3 TC spills ONLY B1_S1 (3 TC) and excludes B1_S2 (3 TC) + B2_D1 (3 TC).
+    const res = calculateExactGpa(courses, { requiredCredits: 15 }, { ctdtBlocks });
+    expect(res.spilledToFreeElectiveCredits).toBe(3);
+    expect(res.spilledToFreeElectiveCourses.map((c) => c.maMonHoc)).toEqual(["B1_S1"]);
+    expect(res.excludedSurplusElectiveCredits).toBe(6);
+    expect(res.excludedSurplusElectiveCourses.map((c) => c.maMonHoc)).toEqual(["B1_S2", "B2_D1"]);
+    expect(res.gradedCredits).toBe(15);
+    expect(res.gpa4Exact).toBeCloseTo((36 + 3 * 3.5) / 15, 4);
+  });
+
+  it("does not spill over surplus from general education elective blocks into free elective", () => {
+    const courses = [
+      { maHocKy: "20241", maMonHoc: "REQ1", tenMonHoc: "Bắt buộc", soTinChi: 3, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20241", maMonHoc: "GE1", tenMonHoc: "Đại cương TC 1", soTinChi: 3, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "GE2", tenMonHoc: "Đại cương TC 2", soTinChi: 3, diemSo: 6.0, diemChu: "C", diemDat: "1" },
+    ];
+    const ctdtBlocks = [
+      { id: "req", name: "Cơ sở ngành", isRequired: true, requiredCredits: 3, courses: [{ maMonHoc: "REQ1" }] },
+      {
+        id: "gen_elec",
+        name: "Tự chọn Đại cương",
+        isRequired: false,
+        requiredCredits: 3,
+        courses: [{ maMonHoc: "GE1" }, { maMonHoc: "GE2" }],
+      },
+      {
+        id: "free",
+        name: "Tự chọn tự do",
+        isRequired: false,
+        requiredCredits: 6,
+        earnedCredits: 0,
+        courses: [],
+      },
+    ];
+
+    const res = calculateExactGpa(courses, { requiredCredits: 12 }, { ctdtBlocks });
+    expect(res.spilledToFreeElectiveCredits).toBe(0);
+    expect(res.spilledToFreeElectiveCourses).toEqual([]);
+    expect(res.excludedSurplusElectiveCredits).toBe(3);
+    expect(res.excludedSurplusElectiveCourses.map((c) => c.maMonHoc)).toEqual(["GE2"]);
+  });
+
+  it("preserves Khoản 15.1 exclusion when there is no free elective block or free elective is already satisfied", () => {
+    const courses = [
+      { maHocKy: "20241", maMonHoc: "REQ1", tenMonHoc: "Bắt buộc", soTinChi: 4, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+      { maHocKy: "20241", maMonHoc: "EL1", tenMonHoc: "Tự chọn 1", soTinChi: 3, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "EL2", tenMonHoc: "Tự chọn 2", soTinChi: 3, diemSo: 8.2, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "EL3", tenMonHoc: "Tự chọn 3", soTinChi: 3, diemSo: 6.0, diemChu: "C", diemDat: "1" },
+    ];
+    const baseBlocks = [
+      { id: "req", name: "Cơ sở ngành", isRequired: true, requiredCredits: 4, courses: [{ maMonHoc: "REQ1" }] },
+      {
+        id: "spec",
+        name: "Tự chọn chuyên ngành",
+        isRequired: false,
+        requiredCredits: 6,
+        courses: [{ maMonHoc: "EL1" }, { maMonHoc: "EL2" }, { maMonHoc: "EL3" }],
+      },
+    ];
+
+    const noFreeRes = calculateExactGpa(courses, { requiredCredits: 10 }, { ctdtBlocks: baseBlocks });
+    expect(noFreeRes.spilledToFreeElectiveCredits).toBe(0);
+    expect(noFreeRes.spilledToFreeElectiveCourses).toEqual([]);
+    expect(noFreeRes.excludedSurplusElectiveCredits).toBe(3);
+    expect(noFreeRes.excludedSurplusElectiveCourses.map((c) => c.maMonHoc)).toEqual(["EL3"]);
+
+    const satisfiedFreeBlocks = [
+      ...baseBlocks,
+      {
+        id: "free",
+        name: "Tự chọn tự do",
+        isRequired: false,
+        requiredCredits: 6,
+        earnedCredits: 6,
+        courses: [],
+      },
+    ];
+    const satisfiedRes = calculateExactGpa(courses, { requiredCredits: 16 }, { ctdtBlocks: satisfiedFreeBlocks });
+    expect(satisfiedRes.spilledToFreeElectiveCredits).toBe(0);
+    expect(satisfiedRes.spilledToFreeElectiveCourses).toEqual([]);
+    expect(satisfiedRes.excludedSurplusElectiveCredits).toBe(3);
+    expect(satisfiedRes.excludedSurplusElectiveCourses.map((c) => c.maMonHoc)).toEqual(["EL3"]);
+  });
 });
 
 describe("calculateSemesterSummary", () => {

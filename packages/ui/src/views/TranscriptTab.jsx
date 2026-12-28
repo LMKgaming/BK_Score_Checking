@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import {
+  LETTER_TO_GPA4,
   buildTranscriptCsv,
   calculateBlockGpas,
   calculateMajorGpa,
@@ -90,9 +91,9 @@ function isFailedGraduationMinC(course, ctdtBlocks) {
   return Boolean(course.requiresMinC || isGraduationCourse(course, ctdtBlocks));
 }
 
-function hasGpaCountedGrade(course) {
+function hasPassedGpaGrade(course) {
   const letter = String(course?.diemChu || "").trim().toUpperCase();
-  return Boolean(letter && letter !== "--" && letter !== "MT" && letter !== "DT");
+  return Boolean(letter && letter !== "F" && letter in LETTER_TO_GPA4);
 }
 
 export function TranscriptTab({
@@ -134,6 +135,17 @@ export function TranscriptTab({
   const surplusExcludedSet = useMemo(() => {
     const list = Array.isArray(summary?.excludedSurplusElectiveCourses)
       ? summary.excludedSurplusElectiveCourses
+      : [];
+    return new Set(
+      list
+        .map((c) => String(c?.maMonHoc || "").trim().toUpperCase())
+        .filter(Boolean)
+    );
+  }, [summary]);
+
+  const spilledFreeSet = useMemo(() => {
+    const list = Array.isArray(summary?.spilledToFreeElectiveCourses)
+      ? summary.spilledToFreeElectiveCourses
       : [];
     return new Set(
       list
@@ -477,9 +489,11 @@ export function TranscriptTab({
   const renderRegulationPills = (course) => {
     const code = String(course?.maMonHoc || "").trim().toUpperCase();
     const failedMinC = isFailedGraduationMinC(course, ctdtBlocks);
+    const passedGpaGrade = hasPassedGpaGrade(course);
+    const isSpilledFree = spilledFreeSet.has(code) && passedGpaGrade;
     const isSurplusExcluded =
-      surplusExcludedSet.has(code) && hasGpaCountedGrade(course);
-    if (!failedMinC && !isSurplusExcluded) return null;
+      !isSpilledFree && surplusExcludedSet.has(code) && passedGpaGrade;
+    if (!failedMinC && !isSpilledFree && !isSurplusExcluded) return null;
     return (
       <>
         {failedMinC && (
@@ -488,6 +502,14 @@ export function TranscriptTab({
             title="QĐ 1259 Khoản 14.2: môn tốt nghiệp cần tối thiểu điểm C (5.5)"
           >
             Chưa đạt (≥ C)
+          </span>
+        )}
+        {isSpilledFree && (
+          <span
+            className="pill pill-info"
+            title="Môn tự chọn chuyên ngành vượt định mức được dự kiến chuyển sang khối Tự chọn tự do (chờ MyBK rà soát chính thức)"
+          >
+            Chuyển TCTD (dự kiến)
           </span>
         )}
         {isSurplusExcluded && (
@@ -828,6 +850,11 @@ export function TranscriptTab({
               Đã loại {summary.excludedSurplusElectiveCredits} TC tự chọn vượt định mức (QĐ 1259 Khoản 15.1) khỏi GPA và TC tích lũy.
             </p>
           )}
+          {(summary?.spilledToFreeElectiveCredits || 0) > 0 && (
+            <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
+              Dự kiến chuyển {summary.spilledToFreeElectiveCredits} TC tự chọn chuyên ngành dư sang khối Tự chọn tự do (chờ MyBK rà soát danh mục loại trừ của Khoa).
+            </p>
+          )}
 
           <DataTable
             caption="Bảng điểm theo học kỳ"
@@ -1127,19 +1154,19 @@ export function TranscriptTab({
             columns={[
               { key: "code", label: "Mã môn", render: (c) => <strong className="mono">{c.maMonHoc}</strong> },
               {
-      key: "name",
-      label: "Tên môn",
-      render: (c) => {
-        const pills = renderRegulationPills(c);
-        if (!pills) return c.tenMonHoc;
-        return (
-          <div className="row" style={{ gap: "0.4rem" }}>
-            <span>{c.tenMonHoc}</span>
-            {pills}
-          </div>
-        );
-      },
-    },
+                key: "name",
+                label: "Tên môn",
+                render: (c) => {
+                  const pills = renderRegulationPills(c);
+                  if (!pills) return c.tenMonHoc;
+                  return (
+                    <div className="row" style={{ gap: "0.4rem" }}>
+                      <span>{c.tenMonHoc}</span>
+                      {pills}
+                    </div>
+                  );
+                },
+              },
               { key: "tc", label: "TC", render: (c) => <span className="mono">{c.soTinChi}</span> },
               { key: "score", label: "Hệ 10", render: (c) => <span className="mono">{formatScore10(c.diemSo)}</span> },
               {
