@@ -468,16 +468,15 @@ export function SimulatorTab({
       key: "pick",
       label: "Môn học",
       render: ({ course }) => (
-        <label className="row" style={{ gap: "0.5rem", cursor: "pointer", flexWrap: "nowrap", alignItems: "flex-start" }}>
+        <label className="retake-pick-label">
           <input
             type="checkbox"
             checked={overrideMap.has(course.maMonHoc)}
             onChange={(e) => toggleRetake(course, e.target.checked)}
-            style={{ marginBlockStart: "0.12rem" }}
           />
-          <span style={{ minInlineSize: 0 }}>
+          <span className="retake-pick-meta">
             <strong>{course.maMonHoc}</strong>
-            <span className="muted" style={{ display: "block" }}>
+            <span className="muted">
               {course.tenMonHoc || course.maMonHoc}
             </span>
           </span>

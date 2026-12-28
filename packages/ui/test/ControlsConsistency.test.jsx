@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import React from "react";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
@@ -134,5 +137,97 @@ describe("UI Controls Consistency", () => {
     fireEvent.click(within(transcriptPanel).getByRole("button", { name: /^Ngoài khung/i }));
     expect(transcriptPanel.querySelector("details")).toBeNull();
     assertAllControlsConsistent(container);
+  });
+
+  it("styles non-sr-only checkboxes cleanly in tokens.css while preserving MilestonesCard sr-only toggles", async () => {
+    const tokensCssPath = import.meta.url.startsWith("file:")
+      ? resolve(dirname(fileURLToPath(import.meta.url)), "../src/styles/tokens.css")
+      : [
+          resolve(process.cwd(), "packages/ui/src/styles/tokens.css"),
+          resolve(process.cwd(), "src/styles/tokens.css"),
+        ].find((p) => existsSync(p));
+    const tokensCss = readFileSync(tokensCssPath, "utf8");
+    expect(tokensCss).toContain('input[type="checkbox"]:not(.sr-only)');
+    expect(tokensCss).toContain("appearance: none;");
+    expect(tokensCss).toContain('input[type="checkbox"]:not(.sr-only):checked');
+    expect(tokensCss).toContain('input[type="checkbox"]:not(.sr-only):focus-visible');
+    expect(tokensCss).toContain("prefers-reduced-motion: reduce");
+    expect(tokensCss).toContain(".sr-only {");
+
+    const bundle = createDemoBundle();
+    const dataSource = {
+      mode: "extension",
+      loadInitialData: vi.fn().mockResolvedValue(bundle),
+      refresh: vi.fn().mockResolvedValue(bundle),
+      fetchEarlyGrades: vi.fn().mockResolvedValue(createDemoEarlyGrades()),
+      logout: vi.fn().mockResolvedValue(undefined),
+    };
+
+    render(<App dataSource={dataSource} />);
+    const overviewPanel = await screen.findByRole("tabpanel", { name: /Tổng quan/i });
+    const srOnlyCheckboxes = [...overviewPanel.querySelectorAll('input[type="checkbox"].sr-only')];
+    expect(srOnlyCheckboxes.length).toBeGreaterThan(0);
+    for (const cb of srOnlyCheckboxes) {
+      expect(cb.closest(".milestone-tile-toggle")?.querySelector(".milestone-toggle-box")).not.toBeNull();
+    }
+  });
+
+  it("keeps Simulator retake checkboxes and RoadmapPanel checkboxes accessible and interactive", async () => {
+    const bundle = createDemoBundle();
+    const dataSource = {
+      mode: "extension",
+      loadInitialData: vi.fn().mockResolvedValue(bundle),
+      refresh: vi.fn().mockResolvedValue(bundle),
+      fetchEarlyGrades: vi.fn().mockResolvedValue(createDemoEarlyGrades()),
+      logout: vi.fn().mockResolvedValue(undefined),
+    };
+
+    render(<App dataSource={dataSource} />);
+    await screen.findByRole("tabpanel", { name: /Tổng quan/i });
+
+    fireEvent.click(screen.getByRole("tab", { name: /^Thử tính điểm$/i }));
+    const simPanel = screen.getByRole("tabpanel", { name: /Thử tính điểm/i });
+
+    // Retake table checkboxes
+    const retakeLabels = [...simPanel.querySelectorAll("label.retake-pick-label")];
+    expect(retakeLabels.length).toBeGreaterThan(0);
+    const firstRetakeLabel = retakeLabels[0];
+    const firstCheckbox = within(firstRetakeLabel).getByRole("checkbox");
+    const firstCourseCode = firstRetakeLabel.querySelector("strong")?.textContent?.trim();
+    expect(firstCourseCode).toBeTruthy();
+
+    expect(firstCheckbox).not.toBeChecked();
+    fireEvent.click(firstCheckbox);
+    expect(firstCheckbox).toBeChecked();
+
+    const targetSelect = within(simPanel).getByRole("combobox", {
+      name: new RegExp(`^Điểm mục tiêu ${firstCourseCode}$`),
+    });
+    expect(targetSelect).toHaveClass("bk-select");
+
+    fireEvent.click(firstCheckbox);
+    expect(firstCheckbox).not.toBeChecked();
+
+    // RoadmapPanel checkboxes: Thêm HK hè + Dự thính / Thực tập / Tốt nghiệp
+    fireEvent.click(within(simPanel).getByRole("button", { name: /^Lộ trình học kỳ$/i }));
+    const summerCheckbox = within(simPanel).getByRole("checkbox", { name: /Thêm HK hè/i });
+    expect(summerCheckbox).not.toBeChecked();
+    fireEvent.click(summerCheckbox);
+    expect(summerCheckbox).toBeChecked();
+
+    fireEvent.click(
+      within(simPanel).getByRole("button", { name: /Tự chia lộ trình theo quy chế/i })
+    );
+
+    const auditChecks = within(simPanel).getAllByRole("checkbox", { name: /^Dự thính$/i });
+    const internChecks = within(simPanel).getAllByRole("checkbox", { name: /^Thực tập$/i });
+    const gradChecks = within(simPanel).getAllByRole("checkbox", { name: /^Tốt nghiệp$/i });
+    expect(auditChecks.length).toBeGreaterThan(0);
+    expect(internChecks.length).toBeGreaterThan(0);
+    expect(gradChecks.length).toBeGreaterThan(0);
+
+    expect(auditChecks[0]).not.toBeChecked();
+    fireEvent.click(auditChecks[0]);
+    expect(auditChecks[0]).toBeChecked();
   });
 });
