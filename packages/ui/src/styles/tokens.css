@@ -3296,3 +3296,10 @@ h3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.row-updated {
+  padding: 0.25rem 0.45rem 0.25rem 0.55rem;
+  border-inline-start: 3px solid var(--success-fg);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--success-bg) 55%, transparent);
+}

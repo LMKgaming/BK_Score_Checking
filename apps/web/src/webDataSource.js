@@ -1,7 +1,12 @@
 import { isTokenExpired } from "@bksc/core";
 
 const SESSION_KEY = "bksc_session_v1";
+const GRADE_SNAPSHOT_PREFIX = "bksc_grade_snapshot_v1_";
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+
+function sanitizeMssv(raw) {
+  return String(raw || "").replace(/[^a-zA-Z0-9_]/g, "");
+}
 
 function readSession() {
   try {
@@ -99,6 +104,27 @@ export function createWebDataSource() {
 
     async logout() {
       clearSession();
+    },
+
+    async getGradeSnapshot(mssv) {
+      try {
+        const id = sanitizeMssv(mssv);
+        if (!id) return null;
+        const raw = localStorage.getItem(`${GRADE_SNAPSHOT_PREFIX}${id}`);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+      } catch {
+        return null;
+      }
+    },
+
+    async saveGradeSnapshot(mssv, snapshot) {
+      try {
+        const id = sanitizeMssv(mssv);
+        if (!id || !snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return;
+        localStorage.setItem(`${GRADE_SNAPSHOT_PREFIX}${id}`, JSON.stringify(snapshot));
+      } catch {}
     },
   };
 }

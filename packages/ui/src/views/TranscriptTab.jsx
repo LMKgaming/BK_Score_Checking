@@ -5,6 +5,7 @@ import {
   calculateMajorGpa,
   calculateSemesterSummary,
   deduplicateCourses,
+  makeGradeCourseKey,
   parseSemesterNumeric,
 } from "@bksc/core";
 import { EASE_OUT, SPRING_PILL } from "../components/MotionPrimitives.jsx";
@@ -92,6 +93,7 @@ export function TranscriptTab({
   mergeEarlyEnabled = false,
   onToggleMergeEarly,
   onFetchEarly,
+  updatedCourseKeys = [],
 }) {
   const [subView, setSubView] = useState("transcript");
   const [semFilter, setSemFilter] = useState("ALL");
@@ -99,6 +101,11 @@ export function TranscriptTab({
   const [blockFilter, setBlockFilter] = useState("ALL");
   const [selectedBlockId, setSelectedBlockId] = useState(null);
   const [majorBlockSelection, setMajorBlockSelection] = useState(null);
+
+  const updatedKeySet = useMemo(
+    () => new Set(Array.isArray(updatedCourseKeys) ? updatedCourseKeys : []),
+    [updatedCourseKeys]
+  );
 
   const defaultSem5 = toSem5(defaultSemester || "261");
 
@@ -279,11 +286,13 @@ export function TranscriptTab({
       label: "Tên môn",
       render: (c) => {
         const compText = formatComponentsText(c.components);
+        const isUpdated = updatedKeySet.has(makeGradeCourseKey(c.maHocKy, c.maMonHoc));
         return (
-          <div className="course-cell">
+          <div className={`course-cell${isUpdated ? " row-updated" : ""}`}>
             <div className="row" style={{ gap: "0.4rem" }}>
               <span>{c.tenMonHoc}</span>
               {c.isEarlyRow && <span className="pill pill-info">Mới</span>}
+              {isUpdated && <span className="pill pill-success">Vừa cập nhật</span>}
             </div>
             {compText && <div className="early-components muted tabular">{compText}</div>}
           </div>
