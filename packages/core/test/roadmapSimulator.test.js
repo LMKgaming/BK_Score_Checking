@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   academicYearFromSem5,
   autoScheduleRoadmap,
+  calculateExactGpa,
   compareScenarios,
   countCompletedMainSemesters,
   evaluateRoadmapScenario,
@@ -594,6 +595,48 @@ describe("optimizeRetakeCombination", () => {
     });
     expect(impossible.achievable).toBe(false);
     expect(impossible.options).toEqual([]);
+  });
+
+  it("breaks symmetry cleanly on 24 identical symmetric courses C(24,8) under 25ms", () => {
+    const symmetricCourses = [
+      ...Array.from({ length: 24 }, (_, idx) => ({
+        maMonHoc: `SYM${String(idx + 1).padStart(2, "0")}`,
+        tenMonHoc: `Môn đối xứng ${idx + 1}`,
+        soTinChi: 3,
+        diemSo: 7.5,
+        diemChu: "B",
+        maHocKy: "20241",
+        diemDat: "1",
+      })),
+      ...Array.from({ length: 16 }, (_, idx) => ({
+        maMonHoc: `ANC${String(idx + 1).padStart(2, "0")}`,
+        tenMonHoc: `Môn neo ${idx + 1}`,
+        soTinChi: 3,
+        diemSo: 8.8,
+        diemChu: "A",
+        maHocKy: "20242",
+        diemDat: "1",
+      })),
+    ];
+    const baseSummarySymmetric = calculateExactGpa(symmetricCourses, { sotctl: "120/128" });
+
+    const t0 = performance.now();
+    const res = optimizeRetakeCombination({
+      baseSummary: baseSummarySymmetric,
+      targetTierKey: "excellent",
+      targetLetter: "A",
+      maxCredits: 25,
+      maxOptions: 4,
+    });
+    const elapsedMs = performance.now() - t0;
+
+    expect(res.achievable).toBe(true);
+    expect(res.totalCredits).toBe(24);
+    expect(res.options.length).toBeGreaterThanOrEqual(2);
+    for (const opt of res.options) {
+      expect(opt.projectedGpa4Round2).toBeGreaterThanOrEqual(3.6);
+    }
+    expect(elapsedMs).toBeLessThan(25);
   });
 });
 
