@@ -23,6 +23,7 @@ export function RetakeOptimizer({
   const [maxCredits, setMaxCredits] = useState(18);
   const [excludedCodes, setExcludedCodes] = useState([]);
   const [result, setResult] = useState(null);
+  const [selectedOptionIdx, setSelectedOptionIdx] = useState(0);
 
   const candidates = useMemo(
     () => rankRetakeCandidates(baseSummary?.dedupedCourses),
@@ -47,6 +48,7 @@ export function RetakeOptimizer({
       prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
     );
     setResult(null);
+    setSelectedOptionIdx(0);
   };
 
   const handleRun = () => {
@@ -60,8 +62,12 @@ export function RetakeOptimizer({
       tuitionConfig,
       semCode: targetSemCode,
     });
+    setSelectedOptionIdx(0);
     setResult(res);
   };
+
+  const options = Array.isArray(result?.options) ? result.options : [];
+  const activeOption = options[selectedOptionIdx] || options[0] || result;
 
   return (
     <section className="panel stack optimizer-root" aria-label="Tối ưu học cải thiện và học lại">
@@ -91,6 +97,7 @@ export function RetakeOptimizer({
             onChange={(e) => {
               setTargetTierKey(e.target.value);
               setResult(null);
+              setSelectedOptionIdx(0);
             }}
           >
             {TIER_OPTIONS.map((t) => (
@@ -110,6 +117,7 @@ export function RetakeOptimizer({
             onChange={(e) => {
               setTargetLetter(e.target.value);
               setResult(null);
+              setSelectedOptionIdx(0);
             }}
           >
             <option value="A">A (4.0)</option>
@@ -129,6 +137,7 @@ export function RetakeOptimizer({
             onChange={(e) => {
               setMaxCredits(Math.max(1, Number(e.target.value) || 1));
               setResult(null);
+              setSelectedOptionIdx(0);
             }}
           />
         </label>
@@ -167,12 +176,48 @@ export function RetakeOptimizer({
         </button>
       </div>
 
-      {result && (
+      {result && activeOption && (
         <div
           className="optimizer-result stack"
           role="region"
           aria-label="Kết quả gợi ý cải thiện"
         >
+          {options.length > 1 && (
+            <div className="optimizer-options-grid" role="group" aria-label="Các phương án gợi ý">
+              {options.map((opt, idx) => {
+                const isSelected =
+                  idx === selectedOptionIdx || (!options[selectedOptionIdx] && idx === 0);
+                return (
+                  <button
+                    key={opt.id || idx}
+                    type="button"
+                    className={`btn optimizer-option-card ${isSelected ? "is-selected" : ""}`}
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedOptionIdx(idx)}
+                  >
+                    <div className="optimizer-option-head">
+                      <strong>{opt.label}</strong>
+                      <div className="optimizer-option-badges">
+                        {opt.exceedsRetakeLimit && (
+                          <span className="pill pill-warn">Vượt 5%</span>
+                        )}
+                        {isSelected && <span className="pill pill-success">Đang chọn</span>}
+                      </div>
+                    </div>
+                    <span className="optimizer-option-meta mono">
+                      {opt.courseCount} môn · {opt.totalCredits} TC
+                    </span>
+                    <span className="optimizer-option-gpa mono">
+                      GPA {opt.projectedGpa4Exact.toFixed(4)} ({opt.projectedGpa4Round2.toFixed(2)}) · +
+                      {formatVnd(opt.estimatedExtraTuition)}
+                    </span>
+                    <span className="muted optimizer-option-desc">{opt.description}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="row-between">
             <div className="row" style={{ gap: "0.45rem" }}>
               <span
@@ -182,16 +227,16 @@ export function RetakeOptimizer({
                   ? "Có thể đạt mục tiêu"
                   : "Không đạt được với giới hạn hiện tại"}
               </span>
-              {result.exceedsRetakeLimit && (
+              {activeOption.exceedsRetakeLimit && (
                 <span className="pill pill-warn">Vượt 5% học lại</span>
               )}
             </div>
 
-            {result.selectedCourses.length > 0 && (
+            {activeOption.selectedCourses.length > 0 && (
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => onApplyRetakes?.(result.selectedCourses)}
+                onClick={() => onApplyRetakes?.(activeOption.selectedCourses)}
               >
                 <IconCheck size={14} />
                 Áp dụng vào kịch bản
@@ -202,23 +247,23 @@ export function RetakeOptimizer({
           <div className="optimizer-metrics">
             <div className="optimizer-metric">
               <span className="muted">Tổng TC chọn</span>
-              <strong className="mono">{result.totalCredits} TC</strong>
+              <strong className="mono">{activeOption.totalCredits} TC</strong>
             </div>
             <div className="optimizer-metric">
               <span className="muted">GPA dự kiến</span>
               <strong className="mono">
-                {result.projectedGpa4Exact.toFixed(4)}
+                {activeOption.projectedGpa4Exact.toFixed(4)}
                 <span className="muted" style={{ fontWeight: 400 }}>
                   {" "}
-                  · Xét TN: {result.projectedGpa4Round2.toFixed(2)}
+                  · Xét TN: {activeOption.projectedGpa4Round2.toFixed(2)}
                 </span>
               </strong>
             </div>
             <div className="optimizer-metric">
               <span className="muted">Học phí phát sinh ước tính</span>
-              <strong className="mono">{formatVnd(result.estimatedExtraTuition)}</strong>
+              <strong className="mono">{formatVnd(activeOption.estimatedExtraTuition)}</strong>
               <span className="muted" style={{ fontSize: "0.72rem" }}>
-                Dùng {result.freeSlotCreditsUsed} TC trống · trả phí {result.paidCredits} TC
+                Dùng {activeOption.freeSlotCreditsUsed} TC trống · trả phí {activeOption.paidCredits} TC
               </span>
             </div>
           </div>
@@ -233,9 +278,9 @@ export function RetakeOptimizer({
             </div>
           )}
 
-          {result.selectedCourses.length > 0 ? (
+          {activeOption.selectedCourses.length > 0 ? (
             <div className="optimizer-list">
-              {result.selectedCourses.map((c) => (
+              {activeOption.selectedCourses.map((c) => (
                 <div key={c.maMonHoc} className="optimizer-item">
                   <div>
                     <strong>{c.maMonHoc}</strong>{" "}
