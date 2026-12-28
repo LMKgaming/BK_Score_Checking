@@ -10,3 +10,4 @@ export * from "./roadmapSimulator.js";
 export * from "./graduationChecklist.js";
 export * from "./demoData.js";
 export * from "./gradeDiff.js";
+export * from "./exporter.js";

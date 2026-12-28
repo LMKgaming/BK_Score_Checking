@@ -508,6 +508,8 @@ export function App({ dataSource, variant = "web" }) {
         <AnimatedPanel active={activeTab === "transcript"} id="panel-transcript" labelledBy="tab-transcript">
           <TranscriptTab
             key={bundle.profile?.mssv || "student"}
+            profile={bundle.profile}
+            summary={effectiveSummary}
             transcriptCourses={bundle.transcriptCourses}
             dedupedCourses={effectiveSummary?.dedupedCourses}
             scholarshipSemesters={bundle.scholarshipSemesters}

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import {
+  buildTranscriptCsv,
   calculateBlockGpas,
   calculateMajorGpa,
   calculateSemesterSummary,
@@ -11,7 +12,8 @@ import {
 import { EASE_OUT, SPRING_PILL } from "../components/MotionPrimitives.jsx";
 import { DataTable } from "../components/DataTable.jsx";
 import { GradeChip } from "../components/VisualWidgets.jsx";
-import { IconRefresh } from "../components/Icons.jsx";
+import { IconDownload, IconPrinter, IconRefresh } from "../components/Icons.jsx";
+import { downloadCsvFile } from "../components/downloadCsv.js";
 
 function formatScore10(score) {
   if (score === null || score === undefined || score === "") return "—";
@@ -81,6 +83,8 @@ function getStandingPillClass(standing) {
 }
 
 export function TranscriptTab({
+  profile,
+  summary,
   transcriptCourses,
   dedupedCourses,
   ctdtBlocks,
@@ -416,6 +420,27 @@ export function TranscriptTab({
                   {earlyLoading ? "Đang tải..." : "Tải điểm mới"}
                 </button>
               )}
+              <button
+                type="button"
+                className="btn btn-sm btn-quiet"
+                onClick={() =>
+                  downloadCsvFile(
+                    `bk-transcript-${profile?.mssv || "student"}.csv`,
+                    buildTranscriptCsv({ profile, summary, courses: filteredCourses })
+                  )
+                }
+              >
+                <IconDownload size={14} />
+                Xuất CSV
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-quiet"
+                onClick={() => window.print()}
+              >
+                <IconPrinter size={14} />
+                In / PDF
+              </button>
             </div>
           </div>
 

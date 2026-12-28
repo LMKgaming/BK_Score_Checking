@@ -3303,3 +3303,66 @@ h3 {
   border-radius: 6px;
   background: color-mix(in srgb, var(--success-bg) 55%, transparent);
 }
+
+@media print {
+  :root {
+    color-scheme: light !important;
+  }
+
+  html,
+  body,
+  .bk-shell,
+  .bk-main,
+  .panel,
+  .bento-card,
+  .bento-hero,
+  .sem-card,
+  .sem-summary-bar,
+  .major-gpa-bar,
+  .sim-bar {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+  }
+
+  * {
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .bento-hero {
+    border: 1px solid #cbd5e1 !important;
+  }
+
+  .hero-eyebrow {
+    color: #475569 !important;
+  }
+
+  .bk-topbar,
+  .bk-header-actions,
+  .tabs-bar,
+  .segmented,
+  .no-print,
+  button,
+  .btn,
+  .icon-btn,
+  input[type="search"],
+  select,
+  .bk-select {
+    display: none !important;
+  }
+
+  .bk-main {
+    max-inline-size: 100%;
+    padding: 0;
+  }
+
+  .panel,
+  .bento-card,
+  tr,
+  .sem-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

@@ -15,6 +15,7 @@ import {
   Moon,
   Plus,
   PlusCircle,
+  Printer,
   RefreshCw,
   RotateCcw,
   Save,
@@ -49,6 +50,7 @@ export const IconPlusCircle = createLucideIcon(PlusCircle);
 export const IconTrash = createLucideIcon(Trash2);
 export const IconSave = createLucideIcon(Save);
 export const IconDownload = createLucideIcon(Download);
+export const IconPrinter = createLucideIcon(Printer);
 export const IconUpload = createLucideIcon(Upload);
 export const IconRotateCcw = createLucideIcon(RotateCcw);
 export const IconChevronDown = createLucideIcon(ChevronDown);
