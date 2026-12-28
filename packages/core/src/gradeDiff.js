@@ -135,3 +135,57 @@ export function diffGradeSnapshots(prevSnapshot, nextSnapshot) {
     totalNewCount: allNewKeys.length,
   };
 }
+
+export function mergeSnapshotPreservingEarly(prevSnapshot, nextSnapshot) {
+  const safeNext =
+    nextSnapshot && typeof nextSnapshot === "object" && !Array.isArray(nextSnapshot)
+      ? nextSnapshot
+      : {};
+  if (!prevSnapshot || typeof prevSnapshot !== "object" || Array.isArray(prevSnapshot)) {
+    return { ...safeNext };
+  }
+
+  const merged = {};
+
+  for (const [key, nextVal] of Object.entries(safeNext)) {
+    const nextEntry = nextVal || {};
+    const nextScore = toScoreOrNull(nextEntry.diemSo);
+    const nextLetter = normalizeLetter(nextEntry.diemChu);
+    const nextComp = String(nextEntry.compSig || "");
+
+    const prevVal = prevSnapshot[key];
+    if (prevVal && typeof prevVal === "object" && !Array.isArray(prevVal)) {
+      const sameOfficial =
+        scoresEqual(prevVal.diemSo, nextScore) &&
+        normalizeLetter(prevVal.diemChu) === nextLetter;
+      merged[key] = {
+        diemSo: nextScore,
+        diemChu: nextLetter,
+        compSig: !nextComp && sameOfficial && prevVal.compSig ? String(prevVal.compSig) : nextComp,
+      };
+    } else {
+      merged[key] = {
+        diemSo: nextScore,
+        diemChu: nextLetter,
+        compSig: nextComp,
+      };
+    }
+  }
+
+  for (const [key, prevVal] of Object.entries(prevSnapshot)) {
+    if (
+      !Object.prototype.hasOwnProperty.call(merged, key) &&
+      prevVal &&
+      typeof prevVal === "object" &&
+      !Array.isArray(prevVal)
+    ) {
+      merged[key] = {
+        diemSo: toScoreOrNull(prevVal.diemSo),
+        diemChu: normalizeLetter(prevVal.diemChu),
+        compSig: String(prevVal.compSig || ""),
+      };
+    }
+  }
+
+  return merged;
+}

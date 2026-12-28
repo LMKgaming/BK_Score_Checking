@@ -3,6 +3,7 @@ import {
   makeGradeCourseKey,
   buildGradeSnapshot,
   diffGradeSnapshots,
+  mergeSnapshotPreservingEarly,
 } from "../src/index.js";
 
 describe("gradeDiff", () => {
@@ -213,6 +214,24 @@ describe("gradeDiff", () => {
       diemSo: 8.0,
       diemChu: "B+",
       compSig: "gk:8.0",
+    });
+  });
+
+  it("mergeSnapshotPreservingEarly preserves compSig and early-only keys when official scores are unchanged", () => {
+    const prevSnapshot = {
+      "20261_CS101": { diemSo: 8.5, diemChu: "A", compSig: "gk:8.0|thi:9.0" },
+      "20261_CS102": { diemSo: 7.5, diemChu: "B", compSig: "gk:7.5" },
+      "20261_CS301": { diemSo: null, diemChu: "", compSig: "gk:8.0" },
+    };
+    const nextSnapshot = buildGradeSnapshot([
+      { maHocKy: "20261", maMonHoc: "CS101", diemSo: 8.5, diemChu: "A" },
+      { maHocKy: "20261", maMonHoc: "CS102", diemSo: 8.2, diemChu: "B+" },
+    ]);
+
+    expect(mergeSnapshotPreservingEarly(prevSnapshot, nextSnapshot)).toEqual({
+      "20261_CS101": { diemSo: 8.5, diemChu: "A", compSig: "gk:8.0|thi:9.0" },
+      "20261_CS102": { diemSo: 8.2, diemChu: "B+", compSig: "" },
+      "20261_CS301": { diemSo: null, diemChu: "", compSig: "gk:8.0" },
     });
   });
 });

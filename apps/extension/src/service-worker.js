@@ -6,6 +6,28 @@ function sanitizeMssv(raw) {
   return String(raw || "").replace(/[^a-zA-Z0-9_]/g, "");
 }
 
+function sanitizeSnapshot(rawSnapshot) {
+  if (!rawSnapshot || typeof rawSnapshot !== "object" || Array.isArray(rawSnapshot)) {
+    return null;
+  }
+  const clean = {};
+  for (const [key, entry] of Object.entries(rawSnapshot)) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const rawScore = entry.diemSo;
+    const diemSo =
+      rawScore !== null &&
+      rawScore !== undefined &&
+      rawScore !== "" &&
+      Number.isFinite(Number(rawScore))
+        ? Number(rawScore)
+        : null;
+    const diemChu = typeof entry.diemChu === "string" ? entry.diemChu.trim().toUpperCase() : "";
+    const compSig = typeof entry.compSig === "string" ? entry.compSig : "";
+    clean[key] = { diemSo, diemChu, compSig };
+  }
+  return clean;
+}
+
 function isJwtExpired(token) {
   try {
     const parts = String(token || "").trim().split(".");
@@ -116,8 +138,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
       if (message?.type === "SAVE_GRADE_SNAPSHOT") {
         const mssv = sanitizeMssv(message.mssv);
-        const snapshot = message.snapshot;
-        if (!mssv || !snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+        const snapshot = sanitizeSnapshot(message.snapshot);
+        if (!mssv || !snapshot) {
           sendResponse({ ok: false });
           return;
         }
@@ -128,10 +150,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
 
       if (message?.type === "SET_BADGE_COUNT") {
-        const count = Number(message.count) || 0;
+        const safeCount = Math.trunc(Number(message.count) || 0);
         try {
           await chrome.action?.setBadgeText?.({
-            text: count > 0 ? String(Math.min(count, 99)) : "",
+            text: safeCount > 0 ? String(Math.min(safeCount, 99)) : "",
           });
           await chrome.action?.setBadgeBackgroundColor?.({ color: "#1d4ed8" });
         } catch {}
