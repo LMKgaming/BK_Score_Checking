@@ -9,13 +9,7 @@ import {
   mergeSnapshotPreservingEarly,
   predictHonors,
 } from "@bksc/core";
-import "@fontsource/be-vietnam-pro/400.css";
-import "@fontsource/be-vietnam-pro/500.css";
-import "@fontsource/be-vietnam-pro/600.css";
-import "@fontsource/be-vietnam-pro/700.css";
-import "@fontsource/jetbrains-mono/500.css";
-import "@fontsource/jetbrains-mono/600.css";
-import "@fontsource/jetbrains-mono/700.css";
+import "./styles/fonts.css";
 import "./styles/tokens.css";
 import { AnimatedPanel } from "./components/MotionPrimitives.jsx";
 import { LoginView } from "./components/LoginView.jsx";

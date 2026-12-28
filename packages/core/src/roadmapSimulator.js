@@ -42,6 +42,14 @@ const PROJECT_RE = /do an chuyen nganh/;
 const MAX_OPTIMIZER_POOL = 24;
 const MAX_DFS_NODES = 120000;
 
+function isEquivalentCandidate(a, b) {
+  return (
+    a.credits === b.credits &&
+    a.retakeCreditCost === b.retakeCreditCost &&
+    Math.abs(a.gain - b.gain) <= 1e-12
+  );
+}
+
 function runOptimizerDfs(
   poolSlice,
   {
@@ -69,7 +77,7 @@ function runOptimizerDfs(
   const chosen = [];
   let nodes = 0;
 
-  function dfs(idx, curCredits, curRetake, curGain) {
+  function dfs(idx, curCredits, curRetake, curGain, prevSkipped) {
     if (nodes >= maxNodes) return;
     nodes += 1;
 
@@ -109,21 +117,24 @@ function runOptimizerDfs(
     }
 
     const item = poolSlice[idx];
-    if (curCredits + item.credits <= creditLimit) {
+    const skipSymmetry =
+      prevSkipped && idx > 0 && isEquivalentCandidate(item, poolSlice[idx - 1]);
+    if (!skipSymmetry && curCredits + item.credits <= creditLimit) {
       chosen.push(idx);
       dfs(
         idx + 1,
         curCredits + item.credits,
         curRetake + item.retakeCreditCost,
-        curGain + item.gain
+        curGain + item.gain,
+        false
       );
       chosen.pop();
     }
 
-    dfs(idx + 1, curCredits, curRetake, curGain);
+    dfs(idx + 1, curCredits, curRetake, curGain, true);
   }
 
-  dfs(0, 0, 0, 0);
+  dfs(0, 0, 0, 0, false);
   return best;
 }
 
@@ -1073,6 +1084,7 @@ export function optimizeRetakeCombination({
   pool.sort((a, b) => {
     if (Math.abs(b.density - a.density) > 1e-12) return b.density - a.density;
     if (Math.abs(b.gain - a.gain) > 1e-12) return b.gain - a.gain;
+    if (a.credits !== b.credits) return a.credits - b.credits;
     return a.retakeCreditCost - b.retakeCreditCost;
   });
 
