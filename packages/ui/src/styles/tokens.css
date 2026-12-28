@@ -17,6 +17,8 @@
   --border-dark: #1e293b;
   --border-strong-light: #c6d3e6;
   --border-strong-dark: #334155;
+  --checkbox-border-light: #64748b;
+  --checkbox-border-dark: #64748b;
   --glass-bg-light: rgb(255 255 255 / 0.72);
   --glass-bg-dark: rgb(11 18 33 / 0.72);
   --glass-edge-light: rgb(255 255 255 / 0.85);
@@ -71,6 +73,7 @@
   --text-muted: var(--text-muted-light);
   --border: var(--border-light);
   --border-strong: var(--border-strong-light);
+  --checkbox-border: var(--checkbox-border-light);
   --accent: var(--accent-light);
   --accent-strong: var(--accent-strong-light);
   --accent-contrast: var(--accent-contrast-light);
@@ -104,6 +107,7 @@
     --text-muted: var(--text-muted-dark);
     --border: var(--border-dark);
     --border-strong: var(--border-strong-dark);
+    --checkbox-border: var(--checkbox-border-dark);
     --accent: var(--accent-dark);
     --accent-strong: var(--accent-strong-dark);
     --accent-contrast: var(--accent-contrast-dark);
@@ -137,6 +141,7 @@
     --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
     --border: light-dark(var(--border-light), var(--border-dark));
     --border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
+    --checkbox-border: light-dark(var(--checkbox-border-light), var(--checkbox-border-dark));
     --accent: light-dark(var(--accent-light), var(--accent-dark));
     --accent-strong: light-dark(var(--accent-strong-light), var(--accent-strong-dark));
     --accent-contrast: light-dark(var(--accent-contrast-light), var(--accent-contrast-dark));
@@ -249,7 +254,7 @@ input[type="checkbox"]:not(.sr-only) {
   margin: 0;
   flex: none;
   border-radius: 5.5px;
-  border: 1.5px solid var(--border-strong);
+  border: 1.5px solid var(--checkbox-border);
   background: color-mix(in srgb, var(--surface-alt) 58%, var(--surface));
   transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
 }
@@ -268,6 +273,12 @@ input[type="checkbox"]:not(.sr-only)::after {
 
 @media (hover: hover) {
   input[type="checkbox"]:not(.sr-only):hover:not(:disabled):not(:checked) {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  }
+
+  .roadmap-check:hover input[type="checkbox"]:not(:disabled):not(:checked),
+  .sem-flag-check:hover input[type="checkbox"]:not(:disabled):not(:checked) {
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   }
@@ -3134,6 +3145,7 @@ h3 {
   gap: 0.42rem;
   font-size: 0.8rem;
   color: var(--text);
+  white-space: nowrap;
   cursor: pointer;
   user-select: none;
 }
@@ -3649,7 +3661,7 @@ h3 {
   block-size: 18px;
   flex-shrink: 0;
   border-radius: 5px;
-  border: 1.5px solid var(--border-strong);
+  border: 1.5px solid var(--checkbox-border);
   background: var(--surface);
   color: var(--accent-contrast);
   transition: border-color 150ms ease, background-color 150ms ease;

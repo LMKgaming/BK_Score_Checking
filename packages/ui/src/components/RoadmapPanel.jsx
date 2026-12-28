@@ -274,7 +274,7 @@ export function RoadmapPanel({
                 ))}
               </select>
             )}
-            <label className="row roadmap-check" style={{ gap: "0.3rem", flexWrap: "nowrap" }}>
+            <label className="roadmap-check">
               <input
                 type="checkbox"
                 checked={includeSummer}

@@ -146,11 +146,15 @@ describe("UI Controls Consistency", () => {
           resolve(process.cwd(), "packages/ui/src/styles/tokens.css"),
           resolve(process.cwd(), "src/styles/tokens.css"),
         ].find((p) => existsSync(p));
+    if (!tokensCssPath) throw new Error("tokens.css not found");
     const tokensCss = readFileSync(tokensCssPath, "utf8");
+    expect(tokensCss).toContain("--checkbox-border");
     expect(tokensCss).toContain('input[type="checkbox"]:not(.sr-only)');
     expect(tokensCss).toContain("appearance: none;");
     expect(tokensCss).toContain('input[type="checkbox"]:not(.sr-only):checked');
     expect(tokensCss).toContain('input[type="checkbox"]:not(.sr-only):focus-visible');
+    expect(tokensCss).toContain('.roadmap-check:hover input[type="checkbox"]');
+    expect(tokensCss).toContain('.sem-flag-check:hover input[type="checkbox"]');
     expect(tokensCss).toContain("prefers-reduced-motion: reduce");
     expect(tokensCss).toContain(".sr-only {");
 

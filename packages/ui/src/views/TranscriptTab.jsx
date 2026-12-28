@@ -83,6 +83,18 @@ function getStandingPillClass(standing) {
   return "pill-neutral";
 }
 
+function isFailedGraduationMinC(course, ctdtBlocks) {
+  if (!course) return false;
+  const letter = String(course?.diemChu || "").trim().toUpperCase();
+  if (letter !== "D" && letter !== "D+") return false;
+  return Boolean(course.requiresMinC || isGraduationCourse(course, ctdtBlocks));
+}
+
+function hasGpaCountedGrade(course) {
+  const letter = String(course?.diemChu || "").trim().toUpperCase();
+  return Boolean(letter && letter !== "--" && letter !== "MT" && letter !== "DT");
+}
+
 export function TranscriptTab({
   profile,
   summary,
@@ -118,6 +130,17 @@ export function TranscriptTab({
     () => new Set(Array.isArray(updatedCourseKeys) ? updatedCourseKeys : []),
     [updatedCourseKeys]
   );
+
+  const surplusExcludedSet = useMemo(() => {
+    const list = Array.isArray(summary?.excludedSurplusElectiveCourses)
+      ? summary.excludedSurplusElectiveCourses
+      : [];
+    return new Set(
+      list
+        .map((c) => String(c?.maMonHoc || "").trim().toUpperCase())
+        .filter(Boolean)
+    );
+  }, [summary]);
 
   const defaultSem5 = toSem5(defaultSemester || "261");
 
@@ -451,6 +474,34 @@ export function TranscriptTab({
 
   const getTranscriptRowKey = (c, idx) => `t_${c.maHocKy}_${c.maMonHoc}_${idx}`;
 
+  const renderRegulationPills = (course) => {
+    const code = String(course?.maMonHoc || "").trim().toUpperCase();
+    const failedMinC = isFailedGraduationMinC(course, ctdtBlocks);
+    const isSurplusExcluded =
+      surplusExcludedSet.has(code) && hasGpaCountedGrade(course);
+    if (!failedMinC && !isSurplusExcluded) return null;
+    return (
+      <>
+        {failedMinC && (
+          <span
+            className="pill pill-danger"
+            title="QĐ 1259 Khoản 14.2: môn tốt nghiệp cần tối thiểu điểm C (5.5)"
+          >
+            Chưa đạt (≥ C)
+          </span>
+        )}
+        {isSurplusExcluded && (
+          <span
+            className="pill pill-neutral"
+            title="QĐ 1259 Khoản 15.1: vượt định mức tín chỉ khối tự chọn nên không tính vào GPA/TC tích lũy"
+          >
+            Vượt trần TC
+          </span>
+        )}
+      </>
+    );
+  };
+
   const courseColumns = [
     {
       key: "code",
@@ -474,6 +525,7 @@ export function TranscriptTab({
               <span>{c.tenMonHoc}</span>
               {c.isEarlyRow && <span className="pill pill-info">Mới</span>}
               {isUpdated && <span className="pill pill-success">Vừa cập nhật</span>}
+              {renderRegulationPills(c)}
             </div>
             {compText && <div className="early-components muted tabular">{compText}</div>}
           </div>
@@ -531,7 +583,20 @@ export function TranscriptTab({
         </span>
       ),
     },
-    { key: "name", label: "Tên môn", render: (c) => c.tenMonHoc },
+    {
+      key: "name",
+      label: "Tên môn",
+      render: (c) => {
+        const pills = renderRegulationPills(c);
+        if (!pills) return c.tenMonHoc;
+        return (
+          <div className="row" style={{ gap: "0.4rem" }}>
+            <span>{c.tenMonHoc}</span>
+            {pills}
+          </div>
+        );
+      },
+    },
     { key: "tc", label: "TC", render: (c) => <span className="mono">{c.soTinChi}</span> },
     { key: "score", label: "Hệ 10", render: (c) => <span className="mono">{formatScore10(c.diemSo)}</span> },
     {
@@ -756,6 +821,12 @@ export function TranscriptTab({
                 </span>
               </div>
             </div>
+          )}
+
+          {(summary?.excludedSurplusElectiveCredits || 0) > 0 && (
+            <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
+              Đã loại {summary.excludedSurplusElectiveCredits} TC tự chọn vượt định mức (QĐ 1259 Khoản 15.1) khỏi GPA và TC tích lũy.
+            </p>
           )}
 
           <DataTable
@@ -1055,7 +1126,20 @@ export function TranscriptTab({
             caption="Môn học ngoài chương trình"
             columns={[
               { key: "code", label: "Mã môn", render: (c) => <strong className="mono">{c.maMonHoc}</strong> },
-              { key: "name", label: "Tên môn", render: (c) => c.tenMonHoc },
+              {
+      key: "name",
+      label: "Tên môn",
+      render: (c) => {
+        const pills = renderRegulationPills(c);
+        if (!pills) return c.tenMonHoc;
+        return (
+          <div className="row" style={{ gap: "0.4rem" }}>
+            <span>{c.tenMonHoc}</span>
+            {pills}
+          </div>
+        );
+      },
+    },
               { key: "tc", label: "TC", render: (c) => <span className="mono">{c.soTinChi}</span> },
               { key: "score", label: "Hệ 10", render: (c) => <span className="mono">{formatScore10(c.diemSo)}</span> },
               {

@@ -724,7 +724,7 @@ describe("4-Persona HCMUT Student Lifecycle E2E Suite", () => {
     const { unexpected } = spyConsoleError();
 
     // 99 TC attempted across 5 semesters (96 counted after 3 TC surplus elective PF3903 excluded):
-    // 27 TC A (108) + 31 TC B+ (108.5) + 29 TC B (87) + 6 TC C+ (15) + 3 TC C (6) = 324.5 / 96 = 3.3802
+    // 27 TC A (108) + 32 TC B+ (112) + 28 TC B (84) + 6 TC C+ (15) + 3 TC C (6) = 325 / 96 = 3.3854
     const courses = [
       // 20241: 19 TC (>= 14 TC, no F, GPA >= 2.50 -> KKHT eligible)
       { maHocKy: "20241", maMonHoc: "PF1001", tenMonHoc: "Toán giải tích PFIEV 1", soTinChi: 4, diemSo: 8.8, diemChu: "A", diemDat: "1" },
@@ -863,10 +863,17 @@ describe("4-Persona HCMUT Student Lifecycle E2E Suite", () => {
     expect(within(overviewPanel).getByText("Đủ ĐATN · thiếu 3.5 ngày")).toBeInTheDocument();
     assertUiInvariants(container, unexpected);
 
-    // 2. Transcript -> Theo học kỳ -> 20241 shows KKHT academic eligibility in .sem-summary-bar
+    // 2. Transcript -> Theo học kỳ -> PF3903 shows Vượt trần TC + muted note; 20241 shows KKHT academic eligibility in .sem-summary-bar
     fireEvent.click(screen.getByRole("tab", { name: /^Bảng điểm$/i }));
     const tPanel = screen.getByRole("tabpanel", { name: /Bảng điểm/i });
     expect(tPanel.querySelector("details")).toBeNull();
+
+    const pf3903Row = within(tPanel).getByText("PF3903").closest("tr");
+    expect(pf3903Row).not.toBeNull();
+    expect(within(pf3903Row).getByText("Vượt trần TC")).toBeInTheDocument();
+    expect(
+      within(tPanel).getByText(/Đã loại 3 TC tự chọn vượt định mức.*15\.1/i)
+    ).toBeInTheDocument();
 
     fireEvent.change(within(tPanel).getByLabelText(/Lọc theo học kỳ/i), {
       target: { value: "20241" },
@@ -1043,6 +1050,9 @@ describe("4-Persona HCMUT Student Lifecycle E2E Suite", () => {
     expect(within(semBar).getByText("16/20 TC đạt")).toBeInTheDocument();
     expect(within(semBar).getByText(/4 TC rớt/)).toBeInTheDocument();
     expect(within(semBar).getByText("Chưa đủ chuẩn KKHT")).toBeInTheDocument();
+    const ee4337Row = within(tPanel).getByText("EE4337").closest("tr");
+    expect(ee4337Row).not.toBeNull();
+    expect(within(ee4337Row).getByText("Chưa đạt (≥ C)")).toBeInTheDocument();
 
     // Verify CSV formula-injection neutralization, BOM, CRLF
     const csv = buildTranscriptCsv({
