@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import {
   buildTranscriptCsv,
@@ -98,6 +98,7 @@ export function TranscriptTab({
   mergeEarlyEnabled = false,
   onToggleMergeEarly,
   onFetchEarly,
+  onFetchSemesterDetails,
   updatedCourseKeys = [],
 }) {
   const [subView, setSubView] = useState("transcript");
@@ -107,6 +108,11 @@ export function TranscriptTab({
   const [selectedBlockId, setSelectedBlockId] = useState(null);
   const [majorBlockSelection, setMajorBlockSelection] = useState(null);
   const [showMajorChips, setShowMajorChips] = useState(true);
+  const [expandedKeys, setExpandedKeys] = useState(() => new Set());
+  const [semesterDetailsCache, setSemesterDetailsCache] = useState({});
+  const [loadingSemesters, setLoadingSemesters] = useState(() => new Set());
+  const [semesterErrors, setSemesterErrors] = useState({});
+  const loadingSemRef = useRef(new Set());
 
   const updatedKeySet = useMemo(
     () => new Set(Array.isArray(updatedCourseKeys) ? updatedCourseKeys : []),
@@ -141,16 +147,19 @@ export function TranscriptTab({
     [earlyGrades]
   );
 
+  const earlyByKey = useMemo(() => {
+    const map = new Map();
+    for (const eg of Array.isArray(earlyGrades) ? earlyGrades : []) {
+      const code = String(eg?.maMonHoc || "").trim().toUpperCase();
+      const sem5 = toSem5(eg?.maHocKy || loadedEarlySemester);
+      if (code && sem5) map.set(`${sem5}_${code}`, eg);
+    }
+    return map;
+  }, [earlyGrades, loadedEarlySemester]);
+
   const mergedCourses = useMemo(() => {
     const official = Array.isArray(transcriptCourses) ? transcriptCourses : [];
     const earlyList = Array.isArray(earlyGrades) ? earlyGrades : [];
-
-    const earlyByKey = new Map();
-    for (const eg of earlyList) {
-      const code = String(eg?.maMonHoc || "").trim().toUpperCase();
-      const sem5 = toSem5(eg?.maHocKy || loadedEarlySemester);
-      if (code && sem5) earlyByKey.set(`${sem5}_${code}`, eg);
-    }
 
     const officialKeys = new Set();
     const enriched = official.map((c) => {
@@ -185,7 +194,157 @@ export function TranscriptTab({
     }
 
     return [...extras, ...enriched];
-  }, [transcriptCourses, earlyGrades, loadedEarlySemester, ctdtBlocks]);
+  }, [transcriptCourses, earlyGrades, earlyByKey, loadedEarlySemester, ctdtBlocks]);
+
+  const latestCourseByCode = useMemo(() => {
+    const map = new Map();
+    for (const c of mergedCourses) {
+      const code = String(c?.maMonHoc || "").trim().toUpperCase();
+      if (!code) continue;
+      const semNum = parseSemesterNumeric(c.maHocKy);
+      const prev = map.get(code);
+      if (!prev || semNum >= parseSemesterNumeric(prev.maHocKy)) {
+        map.set(code, c);
+      }
+    }
+    return map;
+  }, [mergedCourses]);
+
+  const resolveComponents = (course, sem5Override) => {
+    if (Array.isArray(course?.components) && course.components.length > 0) {
+      return course.components;
+    }
+    const sem5 = toSem5(sem5Override || course?.maHocKy);
+    const code = String(course?.maMonHoc || "").trim().toUpperCase();
+    if (!sem5 || !code) return [];
+    const earlyMatch = earlyByKey.get(`${sem5}_${code}`);
+    if (Array.isArray(earlyMatch?.components) && earlyMatch.components.length > 0) {
+      return earlyMatch.components;
+    }
+    const cached = semesterDetailsCache[sem5]?.get(code);
+    return Array.isArray(cached) ? cached : [];
+  };
+
+  const loadSemesterDetails = async (sem5) => {
+    if (!/^\d{5}$/.test(sem5) || !onFetchSemesterDetails) return;
+    if (sem5 in semesterDetailsCache || loadingSemRef.current.has(sem5)) return;
+
+    loadingSemRef.current.add(sem5);
+    setLoadingSemesters((prev) => {
+      const next = new Set(prev);
+      next.add(sem5);
+      return next;
+    });
+    setSemesterErrors((prev) => {
+      if (!(sem5 in prev)) return prev;
+      const next = { ...prev };
+      delete next[sem5];
+      return next;
+    });
+
+    try {
+      const list = await onFetchSemesterDetails(toSem3(sem5));
+      const compMap = new Map();
+      for (const item of Array.isArray(list) ? list : []) {
+        const code = String(item?.maMonHoc || "").trim().toUpperCase();
+        if (code && Array.isArray(item?.components)) {
+          compMap.set(code, item.components);
+        }
+      }
+      setSemesterDetailsCache((prev) => ({ ...prev, [sem5]: compMap }));
+    } catch (err) {
+      setSemesterErrors((prev) => ({
+        ...prev,
+        [sem5]: err?.message || "Không thể tải điểm thành phần.",
+      }));
+    } finally {
+      loadingSemRef.current.delete(sem5);
+      setLoadingSemesters((prev) => {
+        if (!prev.has(sem5)) return prev;
+        const next = new Set(prev);
+        next.delete(sem5);
+        return next;
+      });
+    }
+  };
+
+  const handleToggleCourse = (rowKey, sem5, shouldSkipFetch) => {
+    const isOpening = !expandedKeys.has(rowKey);
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowKey)) next.delete(rowKey);
+      else next.add(rowKey);
+      return next;
+    });
+
+    if (
+      isOpening &&
+      /^\d{5}$/.test(sem5) &&
+      !shouldSkipFetch &&
+      !(sem5 in semesterDetailsCache) &&
+      !loadingSemRef.current.has(sem5)
+    ) {
+      loadSemesterDetails(sem5);
+    }
+  };
+
+  const renderComponentDrawer = (course, sem5) => {
+    const letter = String(course?.diemChu || "").trim().toUpperCase();
+    const components = resolveComponents(course, sem5);
+    const isExempt = sem5 === "BL" || letter === "MT";
+    const isPassOnly = letter === "DT" || Number(course?.soTinChi) === 0;
+
+    return (
+      <div className="course-comp-drawer">
+        {isExempt ? (
+          <p className="muted course-comp-empty">
+            Môn miễn / chuyển điểm không có điểm thành phần.
+          </p>
+        ) : components.length > 0 ? (
+          <div className="course-comp-grid">
+            {components.map((comp, idx) => (
+              <div key={`${comp.code || "comp"}_${idx}`} className="course-comp-item">
+                <div className="course-comp-head">
+                  <span className="course-comp-name">
+                    {comp.nameVi || comp.nameEn || comp.code}
+                  </span>
+                  <span className="course-comp-pct mono tabular">
+                    {comp.percentage}%
+                  </span>
+                </div>
+                <strong className="course-comp-grade mono tabular">
+                  {comp.grade ?? "N/A"}
+                </strong>
+              </div>
+            ))}
+          </div>
+        ) : isPassOnly ? (
+          <p className="muted course-comp-empty">
+            Môn đạt / không tính điểm không có chi tiết thành phần.
+          </p>
+        ) : loadingSemesters.has(sem5) ? (
+          <p className="muted course-comp-empty" role="status">
+            Đang tải điểm thành phần...
+          </p>
+        ) : semesterErrors[sem5] ? (
+          <div className="course-comp-error">
+            <span className="course-comp-error-text">{semesterErrors[sem5]}</span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => loadSemesterDetails(sem5)}
+            >
+              Thử lại
+            </button>
+          </div>
+        ) : (
+          <p className="muted course-comp-empty">
+            MyBK chưa có chi tiết điểm thành phần cho môn này.
+          </p>
+        )}
+      </div>
+    );
+  };
 
   const semesterSummary = useMemo(() => {
     if (semFilter === "ALL" || semFilter === "BL") return null;
@@ -290,8 +449,19 @@ export function TranscriptTab({
     await onFetchEarly(targetSem3);
   };
 
+  const getTranscriptRowKey = (c, idx) => `t_${c.maHocKy}_${c.maMonHoc}_${idx}`;
+
   const courseColumns = [
-    { key: "code", label: "Mã môn", render: (c) => <strong className="mono">{c.maMonHoc}</strong> },
+    {
+      key: "code",
+      label: "Mã môn",
+      render: (c) => (
+        <span className="course-code-cell">
+          <IconChevronDown size={14} className="row-expand-chevron" />
+          <strong className="mono">{c.maMonHoc}</strong>
+        </span>
+      ),
+    },
     {
       key: "name",
       label: "Tên môn",
@@ -333,8 +503,34 @@ export function TranscriptTab({
     },
   ];
 
+  const isBlockCourseExpandable = (c) => {
+    const code = String(c?.maMonHoc || "").trim().toUpperCase();
+    if (latestCourseByCode.has(code)) return true;
+    const letter = String(c?.diemChu || "").trim().toUpperCase();
+    return Boolean(letter && letter !== "--");
+  };
+
+  const getBlockRowSem5 = (c) => {
+    const code = String(c?.maMonHoc || "").trim().toUpperCase();
+    const matched = latestCourseByCode.get(code);
+    const rawSem = String(matched?.maHocKy || "").trim().toUpperCase();
+    if (rawSem === "BL") return "BL";
+    return toSem5(rawSem);
+  };
+
   const blockCourseColumns = [
-    { key: "code", label: "Mã môn", render: (c) => <strong className="mono">{c.maMonHoc}</strong> },
+    {
+      key: "code",
+      label: "Mã môn",
+      render: (c) => (
+        <span className="course-code-cell">
+          {isBlockCourseExpandable(c) && (
+            <IconChevronDown size={14} className="row-expand-chevron" />
+          )}
+          <strong className="mono">{c.maMonHoc}</strong>
+        </span>
+      ),
+    },
     { key: "name", label: "Tên môn", render: (c) => c.tenMonHoc },
     { key: "tc", label: "TC", render: (c) => <span className="mono">{c.soTinChi}</span> },
     { key: "score", label: "Hệ 10", render: (c) => <span className="mono">{formatScore10(c.diemSo)}</span> },
@@ -566,7 +762,28 @@ export function TranscriptTab({
             caption="Bảng điểm theo học kỳ"
             columns={courseColumns}
             rows={filteredCourses}
-            getRowKey={(c, idx) => `${c.maHocKy}_${c.maMonHoc}_${idx}`}
+            getRowKey={getTranscriptRowKey}
+            isRowExpandable={() => true}
+            isRowExpanded={(c, idx) => expandedKeys.has(getTranscriptRowKey(c, idx))}
+            onToggleRow={(c, idx) => {
+              const rowKey = getTranscriptRowKey(c, idx);
+              const rawSem = String(c?.maHocKy || "").trim().toUpperCase();
+              const sem5 = rawSem === "BL" ? "BL" : toSem5(rawSem);
+              const letter = String(c?.diemChu || "").trim().toUpperCase();
+              const hasPreloaded = resolveComponents(c, sem5).length > 0;
+              const skipFetch =
+                hasPreloaded ||
+                sem5 === "BL" ||
+                letter === "MT" ||
+                letter === "DT" ||
+                Number(c?.soTinChi) === 0;
+              handleToggleCourse(rowKey, sem5, skipFetch);
+            }}
+            renderExpandedRow={(c) => {
+              const rawSem = String(c?.maHocKy || "").trim().toUpperCase();
+              const sem5 = rawSem === "BL" ? "BL" : toSem5(rawSem);
+              return renderComponentDrawer(c, sem5);
+            }}
           />
         </section>
       )}
@@ -789,8 +1006,33 @@ export function TranscriptTab({
                         caption={`Môn học trong khối ${activeBlock.name}`}
                         columns={blockCourseColumns}
                         rows={activeBlock.courses || []}
-                        getRowKey={(c, idx) => `${activeBlock.id}_${c.maMonHoc}_${idx}`}
+                        getRowKey={(c, idx) => `b_${activeBlock.id}_${c.maMonHoc}_${idx}`}
                         emptyText="Khối này chưa có danh sách môn chi tiết."
+                        isRowExpandable={isBlockCourseExpandable}
+                        isRowExpanded={(c, idx) =>
+                          expandedKeys.has(`b_${activeBlock.id}_${c.maMonHoc}_${idx}`)
+                        }
+                        onToggleRow={(c, idx) => {
+                          const rowKey = `b_${activeBlock.id}_${c.maMonHoc}_${idx}`;
+                          const sem5 = getBlockRowSem5(c);
+                          const code = String(c?.maMonHoc || "").trim().toUpperCase();
+                          const matched = latestCourseByCode.get(code) || c;
+                          const letter = String(matched?.diemChu || "").trim().toUpperCase();
+                          const hasPreloaded = resolveComponents(matched, sem5).length > 0;
+                          const skipFetch =
+                            hasPreloaded ||
+                            sem5 === "BL" ||
+                            letter === "MT" ||
+                            letter === "DT" ||
+                            Number(matched?.soTinChi) === 0;
+                          handleToggleCourse(rowKey, sem5, skipFetch);
+                        }}
+                        renderExpandedRow={(c) => {
+                          const sem5 = getBlockRowSem5(c);
+                          const code = String(c?.maMonHoc || "").trim().toUpperCase();
+                          const matched = latestCourseByCode.get(code) || c;
+                          return renderComponentDrawer(matched, sem5);
+                        }}
                       />
                     </motion.div>
                   </div>

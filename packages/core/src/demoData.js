@@ -1,3 +1,4 @@
+import { LETTER_TO_GPA4 } from "./constants.js";
 import { calculateExactGpa, calculateSemesterSummary, parseSemesterNumeric } from "./gpa.js";
 import { predictHonors } from "./predictor.js";
 
@@ -268,37 +269,148 @@ export function createDemoBundle() {
   };
 }
 
-export function createDemoEarlyGrades() {
+function normalizeDemoSemester(semester) {
+  const raw = String(semester ?? "261").trim().toUpperCase();
+  if (!raw) return { sem3: "261", sem5: "20261" };
+  if (/^20\d{3}$/.test(raw)) return { sem3: raw.slice(2), sem5: raw };
+  if (/^\d{3}$/.test(raw)) return { sem3: raw, sem5: `20${raw}` };
+  return null;
+}
+
+function clampScore(value) {
+  return Math.max(0, Math.min(10, Math.round(value * 10) / 10));
+}
+
+function buildDeterministicDemoComponents(course) {
+  const credits = Number(course.soTinChi) || 0;
+  const score = clampScore(Number(course.diemSo));
+
+  if (credits === 1) {
+    return [
+      {
+        code: "tn",
+        nameEn: "Lab",
+        nameVi: "Thí nghiệm",
+        percentage: 100,
+        grade: score.toFixed(1),
+        gradeValue: score,
+      },
+    ];
+  }
+
+  const codeStr = String(course.maMonHoc || "");
+  let hash = 0;
+  for (let i = 0; i < codeStr.length; i++) {
+    hash += codeStr.charCodeAt(i);
+  }
+  const ktOffset = ((hash % 5) - 2) * 0.2;
+  const btlOffset = (((hash >> 2) % 5) - 2) * 0.2 + 0.3;
+
+  const kt = clampScore(score + ktOffset);
+  const btl = clampScore(score + btlOffset);
+  const thi = clampScore((score - 0.2 * kt - 0.3 * btl) / 0.5);
+
   return [
     {
-      maMonHoc: "CO3117",
-      tenMonHoc: "Học máy",
-      tenMonHocEn: "Machine Learning",
-      soTinChi: 3,
-      maHocKy: "20261",
-      totalGrade: 8.6,
-      diemChu: "A",
-      gpa4: 4.0,
-      components: [
-        { code: "kt", nameEn: "Midterm Exam", nameVi: "KT", percentage: 25, grade: "8.0", gradeValue: 8.0 },
-        { code: "btl", nameEn: "Assignment", nameVi: "BTL", percentage: 25, grade: "9.0", gradeValue: 9.0 },
-        { code: "thi", nameEn: "Final Exam", nameVi: "Thi", percentage: 50, grade: "8.7", gradeValue: 8.7 },
-      ],
+      code: "kt",
+      nameEn: "Midterm Exam",
+      nameVi: "KT",
+      percentage: 20,
+      grade: kt.toFixed(1),
+      gradeValue: kt,
     },
     {
-      maMonHoc: "CO3005",
-      tenMonHoc: "Nguyên lý ngôn ngữ lập trình",
-      tenMonHocEn: "Principles of Programming Languages",
-      soTinChi: 4,
-      maHocKy: "20261",
-      totalGrade: null,
-      diemChu: null,
-      gpa4: null,
-      components: [
-        { code: "kt", nameEn: "Midterm Exam", nameVi: "KT", percentage: 20, grade: "7.5", gradeValue: 7.5 },
-        { code: "btl", nameEn: "Assignment", nameVi: "BTL", percentage: 30, grade: "8.5", gradeValue: 8.5 },
-        { code: "thi", nameEn: "Final Exam", nameVi: "Thi", percentage: 50, grade: "N/A", gradeValue: null },
-      ],
+      code: "btl",
+      nameEn: "Assignment",
+      nameVi: "BTL",
+      percentage: 30,
+      grade: btl.toFixed(1),
+      gradeValue: btl,
+    },
+    {
+      code: "thi",
+      nameEn: "Final Exam",
+      nameVi: "Thi",
+      percentage: 50,
+      grade: thi.toFixed(1),
+      gradeValue: thi,
     },
   ];
+}
+
+export function createDemoEarlyGrades(semester = "261") {
+  const normalized = normalizeDemoSemester(semester);
+  if (!normalized) return [];
+
+  if (normalized.sem3 === "261") {
+    return [
+      {
+        maMonHoc: "CO3117",
+        tenMonHoc: "Học máy",
+        tenMonHocEn: "Machine Learning",
+        soTinChi: 3,
+        maHocKy: "20261",
+        totalGrade: 8.6,
+        diemChu: "A",
+        gpa4: 4.0,
+        components: [
+          { code: "kt", nameEn: "Midterm Exam", nameVi: "KT", percentage: 25, grade: "8.0", gradeValue: 8.0 },
+          { code: "btl", nameEn: "Assignment", nameVi: "BTL", percentage: 25, grade: "9.0", gradeValue: 9.0 },
+          { code: "thi", nameEn: "Final Exam", nameVi: "Thi", percentage: 50, grade: "8.7", gradeValue: 8.7 },
+        ],
+      },
+      {
+        maMonHoc: "CO3005",
+        tenMonHoc: "Nguyên lý ngôn ngữ lập trình",
+        tenMonHocEn: "Principles of Programming Languages",
+        soTinChi: 4,
+        maHocKy: "20261",
+        totalGrade: null,
+        diemChu: null,
+        gpa4: null,
+        components: [
+          { code: "kt", nameEn: "Midterm Exam", nameVi: "KT", percentage: 20, grade: "7.5", gradeValue: 7.5 },
+          { code: "btl", nameEn: "Assignment", nameVi: "BTL", percentage: 30, grade: "8.5", gradeValue: 8.5 },
+          { code: "thi", nameEn: "Final Exam", nameVi: "Thi", percentage: 50, grade: "N/A", gradeValue: null },
+        ],
+      },
+    ];
+  }
+
+  const matches = DEMO_TRANSCRIPT_COURSES.filter(
+    (c) => c.maHocKy === normalized.sem5
+  );
+  if (matches.length === 0) return [];
+
+  const results = [];
+  for (const c of matches) {
+    const letter = String(c.diemChu || "").trim().toUpperCase();
+    const credits = Number(c.soTinChi) || 0;
+    const score = Number(c.diemSo);
+    if (
+      letter === "MT" ||
+      letter === "DT" ||
+      credits <= 0 ||
+      c.diemSo === null ||
+      !Number.isFinite(score) ||
+      score < 0 ||
+      score > 10
+    ) {
+      continue;
+    }
+
+    const totalGrade = clampScore(score);
+    results.push({
+      maMonHoc: c.maMonHoc,
+      tenMonHoc: c.tenMonHoc,
+      tenMonHocEn: "",
+      soTinChi: credits,
+      maHocKy: c.maHocKy,
+      totalGrade,
+      diemChu: letter,
+      gpa4: LETTER_TO_GPA4[letter] ?? null,
+      components: buildDeterministicDemoComponents(c),
+    });
+  }
+  return results;
 }
