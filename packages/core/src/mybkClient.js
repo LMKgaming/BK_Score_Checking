@@ -141,6 +141,60 @@ function pickSettledValue(result, fallback) {
     : fallback;
 }
 
+/**
+ * Strips all PII fields from the MyBK CTXH API response and returns only
+ * `{ totalDays, activityCount }`, or `null` if the payload is invalid.
+ */
+export function sanitizeSocialWork(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const rawDays = raw.numOfSocialWorkDays;
+  if (
+    rawDays === null ||
+    rawDays === undefined ||
+    typeof rawDays === "boolean" ||
+    typeof rawDays === "object" ||
+    (typeof rawDays === "string" && rawDays.trim() === "")
+  ) {
+    return null;
+  }
+  const totalDays = Number(rawDays);
+  if (!Number.isFinite(totalDays) || totalDays < 0) return null;
+
+  const activityCount = Array.isArray(raw.participationActivities)
+    ? raw.participationActivities.filter((a) => !a?.isCanceled).length
+    : 0;
+
+  return {
+    totalDays: Math.round(totalDays * 100) / 100,
+    activityCount,
+  };
+}
+
+export async function fetchSocialWorkDays(
+  token,
+  { fetchImpl = fetch, timeoutMs = 15000 } = {}
+) {
+  assertValidToken(token);
+  const rawToken = token.trim();
+  const mssv = extractStudentId(rawToken);
+  const url = `${ENDPOINTS.socialWorkDays}/${encodeURIComponent(mssv)}`;
+
+  const data = await fetchJsonWithTimeout(
+    fetchImpl,
+    url,
+    {
+      method: "GET",
+      headers: {
+        Authorization: rawToken,
+        Accept: "application/json",
+      },
+    },
+    timeoutMs
+  );
+
+  return sanitizeSocialWork(data);
+}
+
 export async function fetchEarlyGrades(
   token,
   semester,
@@ -184,6 +238,7 @@ export async function fetchStudentBundle(
     transcriptSemestersRes,
     scholarshipSemestersRes,
     transcriptMetaRes,
+    socialWorkRes,
   ] = await Promise.allSettled([
     postMyBk(fetchImpl, ENDPOINTS.ctdtSummary, rawToken, "MYSEF", timeoutMs),
     postMyBk(fetchImpl, ENDPOINTS.ctdtCourses, rawToken, mssv, timeoutMs),
@@ -192,6 +247,18 @@ export async function fetchStudentBundle(
     postMyBk(fetchImpl, ENDPOINTS.transcriptSemesters, rawToken, mssv, timeoutMs),
     postMyBk(fetchImpl, ENDPOINTS.scholarshipSemesters, rawToken, mssv, timeoutMs),
     postMyBk(fetchImpl, ENDPOINTS.transcriptMeta, rawToken, "MYSEF", timeoutMs),
+    fetchJsonWithTimeout(
+      fetchImpl,
+      `${ENDPOINTS.socialWorkDays}/${encodeURIComponent(mssv)}`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: rawToken,
+          Accept: "application/json",
+        },
+      },
+      timeoutMs
+    ),
   ]);
 
   if (
@@ -210,6 +277,7 @@ export async function fetchStudentBundle(
   const transcriptSemesters = pickSettledValue(transcriptSemestersRes, []);
   const scholarshipSemesters = pickSettledValue(scholarshipSemestersRes, []);
   const transcriptMeta = sanitizeTranscriptMeta(pickSettledValue(transcriptMetaRes, {}));
+  const socialWork = sanitizeSocialWork(pickSettledValue(socialWorkRes, null));
 
   const ctdtBlocks = groupCtdtBlocks(ctdtCoursesRaw);
   const currentSemesterCode =
@@ -252,6 +320,7 @@ export async function fetchStudentBundle(
     currentSemesterCode,
     gpaSummary,
     predictions,
+    socialWork,
     fetchedAt: new Date().toISOString(),
   };
 }

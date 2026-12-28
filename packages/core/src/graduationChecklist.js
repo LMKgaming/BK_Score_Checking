@@ -145,13 +145,75 @@ export const GRADUATION_LANGUAGE_STANDARDS = Object.freeze({
   DTTXA: PART_TIME_LANGUAGE_STANDARD,
 });
 
+export const SOCIAL_WORK_THRESHOLDS = Object.freeze({
+  thesisRegisterHk261: 10,
+  thesisRegisterFromHk262: 12,
+  graduation: 15,
+});
+
+export const SOCIAL_WORK_POLICY_NOTE_2026 =
+  "Theo KL HĐHV HK252 (09/04/2026): hoãn áp dụng chuẩn ngày CTXH từng năm trong HK261, áp dụng chính thức từ HK262; đăng ký Đồ án tốt nghiệp trong HK261 áp dụng tối thiểu 10 ngày (chuẩn cũ), tốt nghiệp tối thiểu 15 ngày.";
+
 export const SOCIAL_WORK_DAYS_BY_YEAR = Object.freeze([
   Object.freeze({ year: 1, label: "Năm 1", minDays: 0 }),
   Object.freeze({ year: 2, label: "Năm 2", minDays: 4 }),
   Object.freeze({ year: 3, label: "Năm 3", minDays: 8 }),
-  Object.freeze({ year: 4, label: "Năm 4 / ĐATN", minDays: 12 }),
+  Object.freeze({ year: 4, label: "Năm 4 / ĐATN", minDays: 12, hk261MinDays: 10 }),
   Object.freeze({ year: "grad", label: "Tốt nghiệp", minDays: 15 }),
 ]);
+
+/**
+ * Returns a concise graduation language requirement for the student's program and cohort.
+ */
+export function getCohortLanguageStandard(programType, admissionYear) {
+  const hasYear =
+    admissionYear !== null &&
+    admissionYear !== undefined &&
+    admissionYear !== "" &&
+    typeof admissionYear !== "boolean" &&
+    Number.isFinite(Number(admissionYear));
+  const year = hasYear ? Number(admissionYear) : null;
+
+  if (programType === "CQ" || programType === "BANG_2" || programType === "SONG_NGANH") {
+    if (!hasYear) return GRADUATION_LANGUAGE_STANDARDS.CQ;
+    if (year >= 2020) return "TOEIC 600 L&R + 200 S&W";
+    if (year === 2019) return "TOEIC 550 L&R + 200 S&W";
+    return "TOEIC 500 L&R + 200 S&W";
+  }
+
+  if (programType === "TAI_NANG") {
+    if (!hasYear) return GRADUATION_LANGUAGE_STANDARDS.TAI_NANG;
+    if (year >= 2020) return "TOEIC 700 L&R + 245 S&W";
+    if (year === 2019) return "TOEIC 650 L&R + 245 S&W";
+    return "TOEIC 600 L&R + 245 S&W";
+  }
+
+  if (programType === "PFIEV") {
+    if (!hasYear) return GRADUATION_LANGUAGE_STANDARDS.PFIEV;
+    if (year >= 2020) return "TOEIC 700 L&R + 245 S&W & DELF/TCF B1";
+    if (year === 2019) return "TOEIC 650 L&R + 245 S&W & DELF/TCF B1";
+    return "TOEIC 600 L&R + 245 S&W & DELF/TCF B1";
+  }
+
+  if (programType === "CTTA" || programType === "CTTT" || programType === "CTQT") {
+    return "IELTS 6.0 / PTE 52 / TOEFL iBT 79 / TOEIC 730+280";
+  }
+
+  if (programType === "CTHNB") {
+    return "JLPT N3 (tiếng Nhật)";
+  }
+
+  if (programType === "VLVH" || programType === "DTTXA") {
+    if (!hasYear) return GRADUATION_LANGUAGE_STANDARDS.VLVH;
+    if (year >= 2021) return "TOEIC 600 L&R + 200 S&W";
+    if (year === 2020) return "TOEIC 600 L&R";
+    if (year === 2019) return "TOEIC 500 L&R";
+    if (year === 2018) return "TOEIC 450 L&R";
+    return "TOEIC 400 L&R";
+  }
+
+  return GRADUATION_LANGUAGE_STANDARDS[programType] || GRADUATION_LANGUAGE_STANDARDS.CQ;
+}
 
 const ENGLISH_COURSES = Object.freeze([
   Object.freeze({ key: "AV1", label: "AV1", code: "LA1003", pattern: /\banh van 1\b/ }),
@@ -234,6 +296,7 @@ export function evaluateGraduationMilestones({
   gpaSummary = {},
   ctdtBlocks = [],
   transcriptCourses = [],
+  socialWork = null,
 } = {}) {
   const programInfo = parseStudentProgramInfo(profile);
   const earnedCredits = Math.max(0, Number(gpaSummary?.earnedCredits) || 0);
@@ -292,6 +355,56 @@ export function evaluateGraduationMilestones({
 
   const languageStandardText =
     GRADUATION_LANGUAGE_STANDARDS[programInfo.programType] || GRADUATION_LANGUAGE_STANDARDS.CQ;
+  const languageStandardShort = getCohortLanguageStandard(
+    programInfo.programType,
+    programInfo.admissionYear
+  );
+
+  const round2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
+  const rawTotalDays = socialWork && typeof socialWork === "object" ? socialWork.totalDays : null;
+  const isValidDays =
+    rawTotalDays !== null &&
+    rawTotalDays !== undefined &&
+    typeof rawTotalDays !== "boolean" &&
+    typeof rawTotalDays !== "object" &&
+    !(typeof rawTotalDays === "string" && rawTotalDays.trim() === "") &&
+    Number.isFinite(Number(rawTotalDays)) &&
+    Number(rawTotalDays) >= 0;
+
+  let socialWorkStatus;
+  if (isValidDays) {
+    const totalDays = round2(Number(rawTotalDays));
+    socialWorkStatus = {
+      available: true,
+      totalDays,
+      activityCount: Math.max(0, Number(socialWork.activityCount) || 0),
+      graduationTarget: SOCIAL_WORK_THRESHOLDS.graduation,
+      thesisTargetHk261: SOCIAL_WORK_THRESHOLDS.thesisRegisterHk261,
+      thesisTargetFromHk262: SOCIAL_WORK_THRESHOLDS.thesisRegisterFromHk262,
+      meetsGraduation: totalDays >= SOCIAL_WORK_THRESHOLDS.graduation,
+      meetsThesisHk261: totalDays >= SOCIAL_WORK_THRESHOLDS.thesisRegisterHk261,
+      meetsThesisFromHk262: totalDays >= SOCIAL_WORK_THRESHOLDS.thesisRegisterFromHk262,
+      daysShortGraduation: Math.max(0, round2(SOCIAL_WORK_THRESHOLDS.graduation - totalDays)),
+      daysShortThesisHk261: Math.max(
+        0,
+        round2(SOCIAL_WORK_THRESHOLDS.thesisRegisterHk261 - totalDays)
+      ),
+    };
+  } else {
+    socialWorkStatus = {
+      available: false,
+      totalDays: null,
+      activityCount: 0,
+      graduationTarget: SOCIAL_WORK_THRESHOLDS.graduation,
+      thesisTargetHk261: SOCIAL_WORK_THRESHOLDS.thesisRegisterHk261,
+      thesisTargetFromHk262: SOCIAL_WORK_THRESHOLDS.thesisRegisterFromHk262,
+      meetsGraduation: false,
+      meetsThesisHk261: false,
+      meetsThesisFromHk262: false,
+      daysShortGraduation: SOCIAL_WORK_THRESHOLDS.graduation,
+      daysShortThesisHk261: SOCIAL_WORK_THRESHOLDS.thesisRegisterHk261,
+    };
+  }
 
   return {
     programInfo,
@@ -311,5 +424,7 @@ export function evaluateGraduationMilestones({
     generalBlockCompleted,
     requiresMosExcel,
     languageStandardText,
+    languageStandardShort,
+    socialWorkStatus,
   };
 }

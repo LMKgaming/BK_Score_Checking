@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { fetchStudentBundle, fetchEarlyGrades, MyBkApiError } from "../src/mybkClient.js";
+import {
+  fetchStudentBundle,
+  fetchEarlyGrades,
+  fetchSocialWorkDays,
+  MyBkApiError,
+} from "../src/mybkClient.js";
 
 function makeJwt(payload) {
   const h = Buffer.from(JSON.stringify({ alg: "HS256" })).toString("base64url");
@@ -107,6 +112,18 @@ describe("mybkClient", () => {
       if (url.includes("subject-grade/detail")) {
         return jsonRes([]);
       }
+      if (url.includes("social-workdays/by-student-code")) {
+        return jsonRes({
+          studentCode: "2310001",
+          fullName: "NGUYEN VAN A",
+          numOfSocialWorkDays: 12.5,
+          participationActivities: [
+            { id: 1, name: "Hoat dong A", isCanceled: false },
+            { id: 2, name: "Hoat dong B", isCanceled: true },
+            { id: 3, name: "Hoat dong C", isCanceled: false },
+          ],
+        });
+      }
       return jsonRes([]);
     };
 
@@ -119,6 +136,7 @@ describe("mybkClient", () => {
     }
     expect(seen.find((r) => r.url.includes("thong-tin-mo-ta-ctdt")).body).toBe(JSON.stringify("MYSEF"));
     expect(seen.find((r) => r.url.includes("BANGDIEM_MONHOC")).body).toBe(JSON.stringify("2310001"));
+    expect(seen.some((r) => r.url.includes("social-workdays/by-student-code/2310001"))).toBe(true);
 
     // PII stripped
     const rawStr = JSON.stringify(bundle);
@@ -126,14 +144,77 @@ describe("mybkClient", () => {
     expect(rawStr).not.toContain("0900000000");
     expect(rawStr).not.toContain("secret@gmail.com");
     expect(rawStr).not.toContain("01/01/2005");
+    expect(rawStr).not.toContain("studentCode");
+    expect(rawStr).not.toContain("participationActivities");
 
     // Partial failure handled cleanly
     expect(bundle.scholarshipSemesters).toEqual([]);
+    expect(bundle.socialWork).toEqual({ totalDays: 12.5, activityCount: 2 });
     expect(bundle.currentSemesterCode).toBe("261");
     expect(bundle.ctdtBlocks).toHaveLength(1);
     expect(bundle.ctdtBlocks[0].courses).toHaveLength(2);
     expect(bundle.gpaSummary.gradedCredits).toBe(8);
     expect(bundle.gpaSummary.gpa4Exact).toBeCloseTo(3.5, 4);
+  });
+
+  it("fetchStudentBundle degrades gracefully to socialWork: null when CTXH endpoint fails", async () => {
+    const fetchImpl = async (url) => {
+      if (url.includes("social-workdays/by-student-code")) {
+        return { status: 500, ok: false, async text() { return "server error"; } };
+      }
+      if (url.includes("thong-tin-mo-ta-ctdt")) {
+        return jsonRes({ masv: "2310001", sotctl: "4/128" });
+      }
+      if (url.includes("BANGDIEM_MONHOC")) {
+        return jsonRes([
+          { maHocKy: "20231", maMonHoc: "CS101", tenMonHoc: "Lap trinh", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+        ]);
+      }
+      if (url.includes("thong-tin-mo-ta-bang-diem")) {
+        return jsonRes({ masv: "2310001", namHocHocKyTen: "Năm học 2026 - 2027 / Học kỳ 1" });
+      }
+      return jsonRes([]);
+    };
+
+    const bundle = await fetchStudentBundle(token, { fetchImpl });
+    expect(bundle.socialWork).toBeNull();
+    expect(bundle.gpaSummary.gradedCredits).toBe(4);
+  });
+
+  it("fetchSocialWorkDays sanitizes valid responses, returns null for invalid days, and rejects expired tokens", async () => {
+    const validFetch = async (url, init = {}) => {
+      expect(url).toContain("social-workdays/by-student-code/2310001");
+      expect(init.method).toBe("GET");
+      expect(init.headers?.Authorization).toBe(token);
+      expect(init.headers?.Accept).toBe("application/json");
+      return jsonRes({
+        studentCode: "2310001",
+        fullName: "NGUYEN VAN A",
+        numOfSocialWorkDays: "14.256",
+        participationActivities: [
+          { isCanceled: false },
+          { isCanceled: true },
+          {},
+        ],
+      });
+    };
+    const res = await fetchSocialWorkDays(token, { fetchImpl: validFetch });
+    expect(res).toEqual({ totalDays: 14.26, activityCount: 2 });
+    expect(Object.keys(res)).toEqual(["totalDays", "activityCount"]);
+
+    for (const badDays of [null, undefined, "", true, false, -1, Number.NaN, "abc"]) {
+      const badRes = await fetchSocialWorkDays(token, {
+        fetchImpl: async () => jsonRes({ numOfSocialWorkDays: badDays }),
+      });
+      expect(badRes).toBeNull();
+    }
+
+    const expired = makeJwt({ sub: "2310001", exp: 100 });
+    await expect(
+      fetchSocialWorkDays(expired, { fetchImpl: async () => jsonRes({}) })
+    ).rejects.toSatisfy(
+      (err) => err instanceof MyBkApiError && err.code === "TOKEN_EXPIRED"
+    );
   });
 
   it("fetchEarlyGrades returns normalized array and handles empty list", async () => {

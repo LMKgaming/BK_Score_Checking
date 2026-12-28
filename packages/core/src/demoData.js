@@ -262,6 +262,7 @@ export function createDemoBundle() {
     currentSemesterCode: "261",
     gpaSummary,
     predictions,
+    socialWork: { totalDays: 12.5, activityCount: 8 },
     isDemo: true,
     fetchedAt: new Date().toISOString(),
   };
