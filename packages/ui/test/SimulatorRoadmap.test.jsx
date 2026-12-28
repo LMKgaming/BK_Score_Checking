@@ -261,6 +261,65 @@ describe("Multi-Scenario, Roadmap Tuition & Retake Optimizer UI", () => {
     expect(within(simPanel).getByLabelText("Điểm mục tiêu PH1003")).toHaveValue("A");
   });
 
+  it("renders selectable option cards in RetakeOptimizer, switches metrics/courses, and applies the chosen option", async () => {
+    const { simPanel, container } = await openSimulatorTab();
+
+    fireEvent.click(within(simPanel).getByRole("button", { name: /^Tối ưu cải thiện$/i }));
+    fireEvent.click(within(simPanel).getByRole("button", { name: /Gợi ý tổ hợp tối ưu/i }));
+
+    const resultRegion = await within(simPanel).findByRole("region", {
+      name: /Kết quả gợi ý cải thiện/i,
+    });
+
+    const optionCards = within(resultRegion).getAllByRole("button", { pressed: undefined });
+    const selectableCards = optionCards.filter((btn) =>
+      btn.classList.contains("optimizer-option-card")
+    );
+    expect(selectableCards.length).toBeGreaterThanOrEqual(2);
+    expect(selectableCards[0]).toHaveAttribute("aria-pressed", "true");
+
+    // Option 1 (min_credits) picks MT1003 only (4 TC, GPA 3.3000)
+    const metricsEl = resultRegion.querySelector(".optimizer-metrics");
+    const listEl = resultRegion.querySelector(".optimizer-list");
+    expect(metricsEl).toHaveTextContent("4 TC");
+    expect(metricsEl).toHaveTextContent("3.3000");
+    expect(listEl).toHaveTextContent("MT1003");
+
+    // Switch to "Dư biên GPA cao hơn" -> metrics and course list update
+    const marginCard = selectableCards.find((btn) =>
+      btn.textContent?.includes("Dư biên GPA cao hơn")
+    );
+    expect(marginCard).toBeTruthy();
+    fireEvent.click(marginCard);
+    expect(marginCard).toHaveAttribute("aria-pressed", "true");
+    expect(metricsEl).toHaveTextContent("8 TC");
+    expect(metricsEl).toHaveTextContent("3.6000");
+    expect(listEl).toHaveTextContent("MT1003");
+    expect(listEl).toHaveTextContent("PH1003");
+
+    // Select "Phương án thay thế" (which skips MT1003 and picks PH1003)
+    const altCard = selectableCards.find((btn) =>
+      btn.textContent?.includes("Phương án thay thế")
+    );
+    expect(altCard).toBeTruthy();
+    fireEvent.click(altCard);
+    expect(altCard).toHaveAttribute("aria-pressed", "true");
+    expect(selectableCards[0]).toHaveAttribute("aria-pressed", "false");
+
+    expect(metricsEl).toHaveTextContent("4 TC");
+    expect(metricsEl).toHaveTextContent("3.2000");
+    expect(listEl).toHaveTextContent("PH1003");
+    expect(listEl).not.toHaveTextContent("MT1003");
+
+    // Apply the selected alternative option
+    fireEvent.click(within(resultRegion).getByRole("button", { name: /Áp dụng vào kịch bản/i }));
+    fireEvent.click(within(simPanel).getByRole("button", { name: /^Danh sách môn$/i }));
+
+    expect(within(simPanel).getByLabelText("Điểm mục tiêu PH1003")).toHaveValue("A");
+    expect(within(simPanel).queryByLabelText("Điểm mục tiêu MT1003")).toBeNull();
+    expect(EMOJI_RE.test(container.textContent || "")).toBe(false);
+  });
+
   it("renders projected dashed trend line, hollow points, Dự kiến legend and readout on GpaTrendChart", () => {
     const historical = [
       { maNamHocHocKy: "20241", diemTBTLHKHe4: "3.00", diemTBTLChungHe4: "3.00", diemTBTLHKHe10: "7.30" },

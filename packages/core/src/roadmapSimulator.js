@@ -40,6 +40,92 @@ const LETTER_MIDPOINT_10 = Object.freeze({
 const THESIS_RE = /khoa luan tot nghiep|luan van tot nghiep|do an tot nghiep/;
 const PROJECT_RE = /do an chuyen nganh/;
 const MAX_OPTIMIZER_POOL = 24;
+const MAX_DFS_NODES = 120000;
+
+function runOptimizerDfs(
+  poolSlice,
+  {
+    neededGain,
+    creditLimit,
+    isBetter,
+    pruneUpperBound,
+    stopOnFeasible = true,
+    maxNodes = MAX_DFS_NODES,
+  }
+) {
+  const m = poolSlice.length;
+  if (m === 0) return null;
+
+  const suffixGain = new Array(m + 1).fill(0);
+  const suffixMaxDensity = new Array(m + 1).fill(0);
+  const suffixMaxGain = new Array(m + 1).fill(0);
+  for (let i = m - 1; i >= 0; i--) {
+    suffixGain[i] = suffixGain[i + 1] + poolSlice[i].gain;
+    suffixMaxDensity[i] = Math.max(suffixMaxDensity[i + 1], poolSlice[i].density);
+    suffixMaxGain[i] = Math.max(suffixMaxGain[i + 1], poolSlice[i].gain);
+  }
+
+  let best = null;
+  const chosen = [];
+  let nodes = 0;
+
+  function dfs(idx, curCredits, curRetake, curGain) {
+    if (nodes >= maxNodes) return;
+    nodes += 1;
+
+    if (curGain + 1e-12 >= neededGain) {
+      const candidate = {
+        credits: curCredits,
+        retake: curRetake,
+        count: chosen.length,
+        gain: curGain,
+        indices: [...chosen],
+      };
+      if (!best || isBetter(candidate, best)) {
+        best = candidate;
+      }
+      if (stopOnFeasible) return;
+    }
+
+    if (idx === m) return;
+    if (curGain + suffixGain[idx] + 1e-12 < neededGain) return;
+
+    if (
+      best &&
+      pruneUpperBound &&
+      pruneUpperBound({
+        idx,
+        curCredits,
+        curRetake,
+        curGain,
+        chosenCount: chosen.length,
+        best,
+        suffixGain,
+        suffixMaxDensity,
+        suffixMaxGain,
+      })
+    ) {
+      return;
+    }
+
+    const item = poolSlice[idx];
+    if (curCredits + item.credits <= creditLimit) {
+      chosen.push(idx);
+      dfs(
+        idx + 1,
+        curCredits + item.credits,
+        curRetake + item.retakeCreditCost,
+        curGain + item.gain
+      );
+      chosen.pop();
+    }
+
+    dfs(idx + 1, curCredits, curRetake, curGain);
+  }
+
+  dfs(0, 0, 0, 0);
+  return best;
+}
 
 function roundTo(value, decimals) {
   const factor = 10 ** decimals;
@@ -872,7 +958,9 @@ export function optimizeRetakeCombination({
   freeSlotCredits = 0,
   tuitionConfig = {},
   semCode = "",
+  maxOptions = 4,
 } = {}) {
+  const safeMaxOptions = Math.max(1, Math.min(8, Math.trunc(Number(maxOptions) || 4)));
   const tier =
     HONOR_TIERS.find((t) => t.key === targetTierKey) ||
     HONOR_TIERS.find((t) => t.key === "very_good");
@@ -931,6 +1019,7 @@ export function optimizeRetakeCombination({
       freeSlotCreditsUsed: 0,
       paidCredits: 0,
       estimatedExtraTuition: 0,
+      options: [],
     });
   }
 
@@ -948,6 +1037,7 @@ export function optimizeRetakeCombination({
       freeSlotCreditsUsed: 0,
       paidCredits: 0,
       estimatedExtraTuition: 0,
+      options: [],
     });
   }
 
@@ -990,68 +1080,80 @@ export function optimizeRetakeCombination({
     pool.length = MAX_OPTIMIZER_POOL;
   }
 
-  const n = pool.length;
-  const suffixGain = new Array(n + 1).fill(0);
-  const suffixMaxDensity = new Array(n + 1).fill(0);
-  for (let i = n - 1; i >= 0; i--) {
-    suffixGain[i] = suffixGain[i + 1] + pool[i].gain;
-    suffixMaxDensity[i] = Math.max(suffixMaxDensity[i + 1], pool[i].density);
-  }
+  function buildOption(indices, poolSlice, { id, label, description }) {
+    let totalGain = 0;
+    let totalCredits = 0;
+    let retakeCreditsAdded = 0;
+    const selectedCourses = indices.map((idx) => {
+      const item = poolSlice[idx];
+      totalGain += item.gain;
+      totalCredits += item.credits;
+      retakeCreditsAdded += item.retakeCreditCost;
+      return {
+        ...item.course,
+        maMonHoc: item.code,
+        soTinChi: item.credits,
+        currentLetter: item.course.diemChu,
+        targetLetter: safeLetter,
+        gainPoints4: roundTo(item.gain, 4),
+        isFailedRetake: item.retakeCreditCost > 0,
+      };
+    });
 
-  let bestCredits = Infinity;
-  let bestRetake = Infinity;
-  let bestCount = Infinity;
-  let bestMask = null;
-  const chosen = [];
-
-  function isBetter(credits, retake, count) {
-    if (credits !== bestCredits) return credits < bestCredits;
-    if (retake !== bestRetake) return retake < bestRetake;
-    return count < bestCount;
-  }
-
-  function dfs(idx, curCredits, curRetake, curGain) {
-    if (curGain + 1e-12 >= neededGain) {
-      if (isBetter(curCredits, curRetake, chosen.length)) {
-        bestCredits = curCredits;
-        bestRetake = curRetake;
-        bestCount = chosen.length;
-        bestMask = [...chosen];
+    selectedCourses.sort((a, b) => {
+      if (Math.abs(b.gainPoints4 - a.gainPoints4) > 1e-12) {
+        return b.gainPoints4 - a.gainPoints4;
       }
-      return;
-    }
+      if (a.soTinChi !== b.soTinChi) return a.soTinChi - b.soTinChi;
+      return a.maMonHoc.localeCompare(b.maMonHoc);
+    });
 
-    if (idx === n) return;
-    if (curGain + suffixGain[idx] + 1e-12 < neededGain) return;
+    const projectedGpa4 = (basePoints4 + totalGain) / baseGradedCredits;
+    const freeSlotCreditsUsed = Math.min(totalCredits, freeSlots);
+    const paidCredits = Math.max(0, totalCredits - freeSlots);
 
+    return {
+      id,
+      label,
+      description,
+      selectedCourses,
+      totalCredits,
+      courseCount: selectedCourses.length,
+      retakeCreditsAdded,
+      improvementCreditsAdded: totalCredits - retakeCreditsAdded,
+      projectedGpa4Exact: roundTo(projectedGpa4, 4),
+      projectedGpa4Round2: roundTo(projectedGpa4, 2),
+      exceedsRetakeLimit:
+        (baseRetakeCredits + retakeCreditsAdded) / requiredCredits > RETAKE_DEMOTION_RATIO,
+      freeSlotCreditsUsed,
+      paidCredits,
+      estimatedExtraTuition: paidCredits * rate.creditRate,
+    };
+  }
+
+  const isBetterMinCredits = (cand, best) => {
+    if (cand.credits !== best.credits) return cand.credits < best.credits;
+    if (cand.retake !== best.retake) return cand.retake < best.retake;
+    return cand.count < best.count;
+  };
+
+  const pruneMinCredits = ({ idx, curCredits, curGain, best, suffixMaxDensity }) => {
+    if (curCredits > best.credits) return true;
     const remGain = neededGain - curGain;
     const maxDensity = suffixMaxDensity[idx];
-    if (maxDensity > 0 && bestCredits < Infinity) {
-      const minExtraCredits = Math.ceil(remGain / maxDensity - 1e-9);
-      if (curCredits + minExtraCredits > bestCredits) return;
-    }
+    if (maxDensity <= 0) return true;
+    const minExtraCredits = Math.ceil(remGain / maxDensity - 1e-9);
+    return curCredits + minExtraCredits > best.credits;
+  };
 
-    const item = pool[idx];
-    if (
-      curCredits + item.credits <= maxCr &&
-      curCredits + item.credits <= bestCredits
-    ) {
-      chosen.push(idx);
-      dfs(
-        idx + 1,
-        curCredits + item.credits,
-        curRetake + item.retakeCreditCost,
-        curGain + item.gain
-      );
-      chosen.pop();
-    }
+  const bestMinCredits = runOptimizerDfs(pool, {
+    neededGain,
+    creditLimit: maxCr,
+    isBetter: isBetterMinCredits,
+    pruneUpperBound: pruneMinCredits,
+  });
 
-    dfs(idx + 1, curCredits, curRetake, curGain);
-  }
-
-  dfs(0, 0, 0, 0);
-
-  if (!bestMask) {
+  if (!bestMinCredits) {
     return baseResult({
       achievable: false,
       selectedCourses: [],
@@ -1064,45 +1166,158 @@ export function optimizeRetakeCombination({
       freeSlotCreditsUsed: 0,
       paidCredits: 0,
       estimatedExtraTuition: 0,
+      options: [],
     });
   }
 
-  let totalGain = 0;
-  let totalCredits = 0;
-  let retakeCreditsAdded = 0;
-  const selectedCourses = bestMask.map((idx) => {
-    const item = pool[idx];
-    totalGain += item.gain;
-    totalCredits += item.credits;
-    retakeCreditsAdded += item.retakeCreditCost;
-    return {
-      ...item.course,
-      maMonHoc: item.code,
-      soTinChi: item.credits,
-      currentLetter: item.course.diemChu,
-      targetLetter: safeLetter,
-      gainPoints4: roundTo(item.gain, 4),
-      isFailedRetake: item.retakeCreditCost > 0,
-    };
+  const options = [];
+  const seenSignatures = new Set();
+
+  function tryPushOption(option) {
+    if (!option || options.length >= safeMaxOptions) return false;
+    const sig = option.selectedCourses
+      .map((c) => String(c.maMonHoc || "").trim().toUpperCase())
+      .sort()
+      .join("|");
+    if (seenSignatures.has(sig)) return false;
+    seenSignatures.add(sig);
+    options.push(option);
+    return true;
+  }
+
+  // Strategy 1: Minimum total credits
+  const opt1 = buildOption(bestMinCredits.indices, pool, {
+    id: "min_credits",
+    label: "Ít tín chỉ nhất",
+    description: "Ưu tiên tổng số tín chỉ tối thiểu",
   });
+  tryPushOption(opt1);
 
-  const projectedGpa4 = (basePoints4 + totalGain) / baseGradedCredits;
-  const freeSlotCreditsUsed = Math.min(totalCredits, freeSlots);
-  const paidCredits = Math.max(0, totalCredits - freeSlots);
+  // Strategy 2: Minimum number of courses
+  if (options.length < safeMaxOptions) {
+    const courseSortedPool = [...pool].sort((a, b) => {
+      if (Math.abs(b.gain - a.gain) > 1e-12) return b.gain - a.gain;
+      if (a.credits !== b.credits) return a.credits - b.credits;
+      return a.retakeCreditCost - b.retakeCreditCost;
+    });
+    const bestMinCourses = runOptimizerDfs(courseSortedPool, {
+      neededGain,
+      creditLimit: maxCr,
+      isBetter: (cand, best) => {
+        if (cand.count !== best.count) return cand.count < best.count;
+        if (cand.credits !== best.credits) return cand.credits < best.credits;
+        return cand.retake < best.retake;
+      },
+      pruneUpperBound: ({ idx, curGain, chosenCount, best, suffixMaxGain }) => {
+        if (chosenCount >= best.count) return true;
+        const maxAddable = best.count - chosenCount;
+        return curGain + maxAddable * suffixMaxGain[idx] + 1e-12 < neededGain;
+      },
+    });
+    if (bestMinCourses) {
+      tryPushOption(
+        buildOption(bestMinCourses.indices, courseSortedPool, {
+          id: "min_courses",
+          label: "Ít môn nhất",
+          description: "Giảm số môn phải đăng ký",
+        })
+      );
+    }
+  }
 
+  // Strategy 3: Safe improvement only (no failed-retake credits)
+  if (options.length < safeMaxOptions) {
+    const safePool = pool.filter((p) => p.retakeCreditCost === 0);
+    const bestSafe = runOptimizerDfs(safePool, {
+      neededGain,
+      creditLimit: maxCr,
+      isBetter: isBetterMinCredits,
+      pruneUpperBound: pruneMinCredits,
+    });
+    if (bestSafe) {
+      tryPushOption(
+        buildOption(bestSafe.indices, safePool, {
+          id: "safe_improvement",
+          label: "An toàn trần 5%",
+          description: "Chỉ cải thiện môn đã đạt, không tăng học lại",
+        })
+      );
+    }
+  }
+
+  // Strategy 4: Higher GPA safety margin (+4 credits max)
+  if (options.length < safeMaxOptions) {
+    const creditCap = Math.min(maxCr, opt1.totalCredits + 4);
+    const bestMargin = runOptimizerDfs(pool, {
+      neededGain,
+      creditLimit: creditCap,
+      stopOnFeasible: false,
+      isBetter: (cand, best) => {
+        if (Math.abs(cand.gain - best.gain) > 1e-9) return cand.gain > best.gain;
+        if (cand.credits !== best.credits) return cand.credits < best.credits;
+        if (cand.retake !== best.retake) return cand.retake < best.retake;
+        return cand.count < best.count;
+      },
+      pruneUpperBound: ({ idx, curCredits, curGain, best, suffixGain, suffixMaxDensity }) => {
+        const remCredits = creditCap - curCredits;
+        const maxPossibleExtraGain = Math.min(
+          suffixGain[idx],
+          remCredits * suffixMaxDensity[idx]
+        );
+        return curGain + maxPossibleExtraGain + 1e-12 < best.gain;
+      },
+    });
+    if (bestMargin) {
+      const marginOpt = buildOption(bestMargin.indices, pool, {
+        id: "max_gpa_margin",
+        label: "Dư biên GPA cao hơn",
+        description: "Thêm tối đa 4 TC để tạo biên an toàn",
+      });
+      if (marginOpt.projectedGpa4Exact > opt1.projectedGpa4Exact + 1e-6) {
+        tryPushOption(marginOpt);
+      }
+    }
+  }
+
+  // Strategy 5: Fallback alternatives excluding each course in Strategy 1
+  if (options.length < safeMaxOptions) {
+    let altSeq = 0;
+    for (const excludedCourse of opt1.selectedCourses) {
+      if (options.length >= safeMaxOptions) break;
+      const altPool = pool.filter((p) => p.code !== excludedCourse.maMonHoc);
+      const bestAlt = runOptimizerDfs(altPool, {
+        neededGain,
+        creditLimit: maxCr,
+        isBetter: isBetterMinCredits,
+        pruneUpperBound: pruneMinCredits,
+      });
+      if (bestAlt) {
+        altSeq += 1;
+        tryPushOption(
+          buildOption(bestAlt.indices, altPool, {
+            id: `alt_${altSeq}`,
+            label: "Phương án thay thế",
+            description: "Tổ hợp khác bỏ qua một môn trong phương án đầu",
+          })
+        );
+      }
+    }
+  }
+
+  const primary = options[0];
   return baseResult({
     achievable: true,
-    selectedCourses,
-    totalCredits,
-    retakeCreditsAdded,
-    improvementCreditsAdded: totalCredits - retakeCreditsAdded,
-    projectedGpa4Exact: roundTo(projectedGpa4, 4),
-    projectedGpa4Round2: roundTo(projectedGpa4, 2),
-    exceedsRetakeLimit:
-      (baseRetakeCredits + retakeCreditsAdded) / requiredCredits > RETAKE_DEMOTION_RATIO,
-    freeSlotCreditsUsed,
-    paidCredits,
-    estimatedExtraTuition: paidCredits * rate.creditRate,
+    selectedCourses: primary.selectedCourses,
+    totalCredits: primary.totalCredits,
+    retakeCreditsAdded: primary.retakeCreditsAdded,
+    improvementCreditsAdded: primary.improvementCreditsAdded,
+    projectedGpa4Exact: primary.projectedGpa4Exact,
+    projectedGpa4Round2: primary.projectedGpa4Round2,
+    exceedsRetakeLimit: primary.exceedsRetakeLimit,
+    freeSlotCreditsUsed: primary.freeSlotCreditsUsed,
+    paidCredits: primary.paidCredits,
+    estimatedExtraTuition: primary.estimatedExtraTuition,
+    options,
   });
 }
 

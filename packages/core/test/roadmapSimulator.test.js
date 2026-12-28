@@ -498,6 +498,103 @@ describe("optimizeRetakeCombination", () => {
     expect(res.estimatedExtraTuition).toBe(3 * 1_050_000);
     expect(res.tb436Warning).toBe(true);
   });
+
+  it("generates multiple distinct options (min_credits, min_courses, safe_improvement, max_gpa_margin, alt) without duplicate signatures", () => {
+    // base: 100 TC, 310 pts (3.10 GPA) -> Giỏi (3.195) needs gain >= 9.5
+    const multiPoolSummary = {
+      gradedCredits: 100,
+      totalGradePoints4: 310,
+      retakeCredits: 0,
+      requiredCredits: 120,
+      dedupedCourses: [
+        { maMonHoc: "F1", tenMonHoc: "Học lại nhỏ", soTinChi: 2, diemChu: "F", gpa4: 0.0 }, // gain 8.0, density 4.0, retake 2
+        { maMonHoc: "S1", tenMonHoc: "Cải thiện 1 TC", soTinChi: 1, diemChu: "C", gpa4: 2.0 }, // gain 2.0, density 2.0, retake 0
+        { maMonHoc: "F_BIG", tenMonHoc: "Học lại lớn", soTinChi: 4, diemChu: "F", gpa4: 0.0 }, // gain 16.0, density 4.0, retake 4
+        { maMonHoc: "M1", tenMonHoc: "Cải thiện D", soTinChi: 3, diemChu: "D", gpa4: 1.0 }, // gain 9.0, density 3.0, retake 0
+      ],
+    };
+
+    const res = optimizeRetakeCombination({
+      baseSummary: multiPoolSummary,
+      targetTierKey: "very_good",
+      targetLetter: "A",
+      maxCredits: 18,
+      maxOptions: 4,
+    });
+
+    expect(res.achievable).toBe(true);
+    expect(res.options).toHaveLength(4);
+    expect(res.options.map((o) => o.id)).toEqual([
+      "min_credits",
+      "min_courses",
+      "safe_improvement",
+      "max_gpa_margin",
+    ]);
+
+    // Option 0 (min_credits): F1 + S1 (3 TC, 2 courses) and matches top-level fields
+    expect(res.options[0].totalCredits).toBe(3);
+    expect(res.options[0].selectedCourses.map((c) => c.maMonHoc)).toEqual(["F1", "S1"]);
+    expect(res.totalCredits).toBe(res.options[0].totalCredits);
+    expect(res.selectedCourses).toEqual(res.options[0].selectedCourses);
+    expect(res.projectedGpa4Exact).toBe(res.options[0].projectedGpa4Exact);
+
+    // Option 1 (min_courses): F_BIG (1 course, 4 TC)
+    expect(res.options[1].courseCount).toBe(1);
+    expect(res.options[1].selectedCourses.map((c) => c.maMonHoc)).toEqual(["F_BIG"]);
+
+    // Option 2 (safe_improvement): M1 + S1 (0 failed retake credits)
+    expect(res.options[2].retakeCreditsAdded).toBe(0);
+    expect(res.options[2].selectedCourses.map((c) => c.maMonHoc)).toEqual(["M1", "S1"]);
+
+    // Option 3 (max_gpa_margin): uses up to +4 TC above min_credits (<= 7 TC) for higher GPA
+    expect(res.options[3].totalCredits).toBeLessThanOrEqual(7);
+    expect(res.options[3].projectedGpa4Exact).toBeGreaterThan(res.options[0].projectedGpa4Exact);
+
+    // Deduplication: every option has a distinct sorted course-code signature
+    const signatures = res.options.map((o) =>
+      o.selectedCourses
+        .map((c) => c.maMonHoc)
+        .sort()
+        .join("|")
+    );
+    expect(new Set(signatures).size).toBe(res.options.length);
+  });
+
+  it("respects maxOptions, excludedCodes, and maxCredits across generated options", () => {
+    const res = optimizeRetakeCombination({
+      baseSummary,
+      targetTierKey: "very_good",
+      excludedCodes: ["M3"],
+      targetLetter: "A",
+      maxCredits: 6,
+      maxOptions: 2,
+    });
+
+    expect(res.achievable).toBe(true);
+    expect(res.options.length).toBeLessThanOrEqual(2);
+    for (const opt of res.options) {
+      expect(opt.totalCredits).toBeLessThanOrEqual(6);
+      expect(opt.selectedCourses.some((c) => c.maMonHoc === "M3")).toBe(false);
+    }
+  });
+
+  it("returns empty options when already achieved or unachievable", () => {
+    const already = optimizeRetakeCombination({
+      baseSummary: { gradedCredits: 100, totalGradePoints4: 365, requiredCredits: 120, dedupedCourses: [] },
+      targetTierKey: "very_good",
+    });
+    expect(already.achievable).toBe(true);
+    expect(already.options).toEqual([]);
+
+    const impossible = optimizeRetakeCombination({
+      baseSummary,
+      targetTierKey: "excellent",
+      excludedCodes: ["M3"],
+      maxCredits: 6,
+    });
+    expect(impossible.achievable).toBe(false);
+    expect(impossible.options).toEqual([]);
+  });
 });
 
 describe("compareScenarios", () => {

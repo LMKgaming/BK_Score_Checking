@@ -3252,6 +3252,79 @@ h3 {
   gap: 0.65rem;
 }
 
+.optimizer-options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.55rem;
+}
+
+.optimizer-option-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0.25rem;
+  min-block-size: 0;
+  padding: 0.65rem 0.78rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-alt) 35%, var(--surface));
+  color: var(--text);
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: normal;
+  text-align: start;
+  box-shadow: none;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.optimizer-option-card:hover:not(.is-selected) {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface-alt) 68%, var(--surface));
+}
+
+.optimizer-option-card.is-selected,
+.optimizer-option-card.is-selected:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--info-bg) 78%, var(--surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.optimizer-option-card:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.optimizer-option-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+
+.optimizer-option-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.optimizer-option-meta {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.optimizer-option-gpa {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.optimizer-option-desc {
+  font-size: 0.74rem;
+}
+
 .optimizer-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -3296,6 +3369,7 @@ h3 {
 @media (max-width: 520px) {
   .roadmap-config-grid,
   .optimizer-controls,
+  .optimizer-options-grid,
   .optimizer-metrics {
     grid-template-columns: minmax(0, 1fr);
   }
