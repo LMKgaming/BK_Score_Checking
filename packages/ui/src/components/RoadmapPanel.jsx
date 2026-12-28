@@ -353,16 +353,20 @@ export function RoadmapPanel({
           <button
             type="button"
             className="btn btn-sm"
+            aria-label="+ Thêm HK chính"
             onClick={() => handleAddSemester(false)}
           >
-            + Thêm HK chính
+            <IconPlus size={14} />
+            Thêm HK chính
           </button>
           <button
             type="button"
             className="btn btn-sm"
+            aria-label="+ Thêm HK hè"
             onClick={() => handleAddSemester(true)}
           >
-            + Thêm HK hè
+            <IconPlus size={14} />
+            Thêm HK hè
           </button>
         </div>
       </section>
@@ -415,7 +419,7 @@ export function RoadmapPanel({
                     </button>
                     <button
                       type="button"
-                      className="icon-btn icon-btn-danger"
+                      className="icon-btn icon-btn-sm icon-btn-danger"
                       aria-label={`Xóa ${formatSemesterLabel(sem.semCode)}`}
                       onClick={() => handleDeleteSemester(sem.semCode)}
                     >
@@ -531,7 +535,7 @@ export function RoadmapPanel({
                           </select>
                           <button
                             type="button"
-                            className="icon-btn icon-btn-danger"
+                            className="icon-btn icon-btn-sm icon-btn-danger"
                             aria-label={`Xóa môn ${item.code || item.name}`}
                             onClick={() => removeItem(sem.semCode, item._bucket, item.id)}
                           >

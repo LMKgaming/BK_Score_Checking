@@ -84,7 +84,7 @@ export function LoginView({
               {onStartDemo && (
                 <motion.button
                   type="button"
-                  className="btn btn-quiet"
+                  className="btn"
                   whileTap={{ scale: 0.98 }}
                   onClick={onStartDemo}
                 >

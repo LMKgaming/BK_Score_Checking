@@ -5,7 +5,7 @@ import {
   formatSemesterLabel,
   parseStudentProgramInfo,
 } from "@bksc/core";
-import { IconCopy, IconDownload, IconEdit, IconTrash } from "./Icons.jsx";
+import { IconCopy, IconDownload, IconEdit, IconPlus, IconTrash } from "./Icons.jsx";
 import { downloadCsvFile } from "./downloadCsv.js";
 
 export const MAX_SCENARIOS = 4;
@@ -173,10 +173,12 @@ export function ScenarioComparison({
           <button
             type="button"
             className="btn btn-sm"
+            aria-label="+ Tạo kịch bản"
             disabled={!canAdd}
             onClick={onCreateScenario}
           >
-            + Tạo kịch bản
+            <IconPlus size={14} />
+            Tạo kịch bản
           </button>
           <button
             type="button"

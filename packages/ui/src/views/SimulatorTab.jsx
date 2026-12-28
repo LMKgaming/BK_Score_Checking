@@ -906,7 +906,7 @@ export function SimulatorTab({
                         </select>
                         <button
                           type="button"
-                          className="icon-btn icon-btn-danger"
+                          className="icon-btn icon-btn-sm icon-btn-danger"
                           aria-label="Xóa môn"
                           onClick={() => removePlanned(p.id)}
                         >
