@@ -2,6 +2,10 @@ const CAS_LOGIN_URL =
   "https://sso.hcmut.edu.vn/cas/login?service=https%3A%2F%2Fmybk.hcmut.edu.vn%2Fapp%2Flogin%2Fcas";
 const SESSION_KEY = "hidToken";
 
+function sanitizeMssv(raw) {
+  return String(raw || "").replace(/[^a-zA-Z0-9_]/g, "");
+}
+
 function isJwtExpired(token) {
   try {
     const parts = String(token || "").trim().split(".");
@@ -98,8 +102,56 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return;
       }
 
+      if (message?.type === "GET_GRADE_SNAPSHOT") {
+        const mssv = sanitizeMssv(message.mssv);
+        if (!mssv) {
+          sendResponse({ snapshot: null });
+          return;
+        }
+        const key = `gradeSnapshot_${mssv}`;
+        const stored = await chrome.storage.local.get(key);
+        sendResponse({ snapshot: stored?.[key] || null });
+        return;
+      }
+
+      if (message?.type === "SAVE_GRADE_SNAPSHOT") {
+        const mssv = sanitizeMssv(message.mssv);
+        const snapshot = message.snapshot;
+        if (!mssv || !snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const key = `gradeSnapshot_${mssv}`;
+        await chrome.storage.local.set({ [key]: snapshot });
+        sendResponse({ ok: true });
+        return;
+      }
+
+      if (message?.type === "SET_BADGE_COUNT") {
+        const count = Number(message.count) || 0;
+        try {
+          await chrome.action?.setBadgeText?.({
+            text: count > 0 ? String(Math.min(count, 99)) : "",
+          });
+          await chrome.action?.setBadgeBackgroundColor?.({ color: "#1d4ed8" });
+        } catch {}
+        sendResponse({ ok: true });
+        return;
+      }
+
+      if (message?.type === "CLEAR_BADGE") {
+        try {
+          await chrome.action?.setBadgeText?.({ text: "" });
+        } catch {}
+        sendResponse({ ok: true });
+        return;
+      }
+
       if (message?.type === "CLEAR_SESSION") {
         await chrome.storage.session.remove([SESSION_KEY, "updatedAt"]);
+        try {
+          await chrome.action?.setBadgeText?.({ text: "" });
+        } catch {}
         sendResponse({ ok: true });
         return;
       }

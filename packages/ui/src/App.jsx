@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MotionConfig } from "motion/react";
 import {
+  buildGradeSnapshot,
   calculateExactGpa,
   createDemoBundle,
   createDemoEarlyGrades,
+  diffGradeSnapshots,
   predictHonors,
 } from "@bksc/core";
 import "@fontsource/be-vietnam-pro/400.css";
@@ -73,6 +75,42 @@ export function App({ dataSource, variant = "web" }) {
   const [earlyError, setEarlyError] = useState("");
   const [mergeEarlyEnabled, setMergeEarlyEnabled] = useState(false);
   const [projectedSemesters, setProjectedSemesters] = useState([]);
+  const [updatedCourseKeys, setUpdatedCourseKeys] = useState([]);
+  const updatedCourseKeysRef = useRef([]);
+
+  const applyUpdatedKeys = useCallback((nextKeys) => {
+    updatedCourseKeysRef.current = nextKeys;
+    setUpdatedCourseKeys(nextKeys);
+  }, []);
+
+  const checkAndSaveGradeSnapshot = useCallback(
+    async (targetBundle, nextEarlyGrades = [], options = {}) => {
+      if (options.demo || isDemoMode) return;
+      const mssv = targetBundle?.profile?.mssv;
+      if (!mssv || !dataSource?.getGradeSnapshot) return;
+      try {
+        const nextSnap = buildGradeSnapshot(targetBundle.transcriptCourses, nextEarlyGrades);
+        const prevSnap = await dataSource.getGradeSnapshot(mssv);
+        const diff = diffGradeSnapshots(prevSnap, nextSnap);
+        await dataSource.saveGradeSnapshot?.(mssv, nextSnap);
+        if (diff.totalNewCount > 0) {
+          const merged = [...new Set([...updatedCourseKeysRef.current, ...diff.allNewKeys])];
+          applyUpdatedKeys(merged);
+          await dataSource.setBadgeCount?.(merged.length);
+        }
+      } catch {
+        // Snapshot errors must never break data loading
+      }
+    },
+    [dataSource, isDemoMode, applyUpdatedKeys]
+  );
+
+  const handleAcknowledgeUpdates = useCallback(() => {
+    applyUpdatedKeys([]);
+    try {
+      dataSource?.clearBadge?.();
+    } catch {}
+  }, [applyUpdatedKeys, dataSource]);
 
   const handleProjectedTrendChange = useCallback((nextPoints) => {
     const safeNext = Array.isArray(nextPoints) ? nextPoints : [];
@@ -126,7 +164,10 @@ export function App({ dataSource, variant = "web" }) {
     (async () => {
       try {
         const data = await dataSource.loadInitialData();
-        if (active && data) setBundle(data);
+        if (active && data) {
+          setBundle(data);
+          await checkAndSaveGradeSnapshot(data);
+        }
       } catch (err) {
         if (active) setError(err?.message || "Không thể tải dữ liệu từ MyBK.");
       } finally {
@@ -136,7 +177,7 @@ export function App({ dataSource, variant = "web" }) {
     return () => {
       active = false;
     };
-  }, [dataSource]);
+  }, [dataSource, checkAndSaveGradeSnapshot]);
 
   const handleAuthAction = async (actionFn) => {
     setLoading(true);
@@ -146,6 +187,7 @@ export function App({ dataSource, variant = "web" }) {
       if (data) {
         setIsDemoMode(false);
         setBundle(data);
+        await checkAndSaveGradeSnapshot(data, [], { demo: false });
       } else {
         setError("Chưa tìm thấy phiên MyBK đang đăng nhập. Hãy mở MyBK trước rồi thử lại.");
       }
@@ -164,6 +206,7 @@ export function App({ dataSource, variant = "web" }) {
     setEarlyError("");
     setMergeEarlyEnabled(false);
     setProjectedSemesters([]);
+    applyUpdatedKeys([]);
     setActiveTab("overview");
     setBundle(createDemoBundle());
   };
@@ -178,7 +221,10 @@ export function App({ dataSource, variant = "web" }) {
     setError("");
     try {
       const data = await dataSource.refresh();
-      if (data) setBundle(data);
+      if (data) {
+        setBundle(data);
+        await checkAndSaveGradeSnapshot(data, earlyGrades);
+      }
     } catch (err) {
       setError(err?.message || "Không thể làm mới dữ liệu.");
     } finally {
@@ -189,6 +235,9 @@ export function App({ dataSource, variant = "web" }) {
   const handleLogout = async () => {
     if (!isDemoMode) {
       await dataSource.logout?.();
+      try {
+        await dataSource.clearBadge?.();
+      } catch {}
     }
     setIsDemoMode(false);
     setBundle(null);
@@ -198,6 +247,7 @@ export function App({ dataSource, variant = "web" }) {
     setEarlyError("");
     setMergeEarlyEnabled(false);
     setProjectedSemesters([]);
+    applyUpdatedKeys([]);
     setActiveTab("overview");
   };
 
@@ -212,8 +262,12 @@ export function App({ dataSource, variant = "web" }) {
     setEarlyError("");
     try {
       const list = await dataSource.fetchEarlyGrades(semester);
-      setEarlyGrades(Array.isArray(list) ? list : []);
+      const nextEarly = Array.isArray(list) ? list : [];
+      setEarlyGrades(nextEarly);
       setLoadedEarlySemester(semester);
+      if (bundle) {
+        await checkAndSaveGradeSnapshot(bundle, nextEarly);
+      }
       return true;
     } catch (err) {
       setEarlyError(err?.message || "Không thể tải điểm sớm.");
@@ -339,6 +393,19 @@ export function App({ dataSource, variant = "web" }) {
           </div>
         )}
 
+        {updatedCourseKeys.length > 0 && (
+          <div className="notice notice-info row-between" role="status">
+            <span>Có {updatedCourseKeys.length} môn vừa cập nhật điểm mới</span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handleAcknowledgeUpdates}
+            >
+              Đã xem
+            </button>
+          </div>
+        )}
+
         {error && (
           <div className="notice notice-danger" role="alert">
             {error}
@@ -387,6 +454,7 @@ export function App({ dataSource, variant = "web" }) {
             mergeEarlyEnabled={mergeEarlyEnabled}
             onToggleMergeEarly={setMergeEarlyEnabled}
             onFetchEarly={handleFetchEarly}
+            updatedCourseKeys={updatedCourseKeys}
           />
         </AnimatedPanel>
       </main>
