@@ -661,7 +661,7 @@ export function TranscriptTab({
                   : `Chưa có điểm mới cho ${formatSemesterOption(toSem5(loadedEarlySemester))}`}
               </span>
               {hasGradedEarly && onToggleMergeEarly && (
-                <label className="row" style={{ gap: "0.4rem", cursor: "pointer", fontSize: "0.82rem" }}>
+                <label className="roadmap-check" style={{ fontSize: "0.82rem" }}>
                   <input
                     type="checkbox"
                     checked={mergeEarlyEnabled}
