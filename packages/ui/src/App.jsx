@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { MotionConfig } from "motion/react";
-import { calculateExactGpa, predictHonors } from "@bksc/core";
+import {
+  calculateExactGpa,
+  createDemoBundle,
+  createDemoEarlyGrades,
+  predictHonors,
+} from "@bksc/core";
 import "@fontsource/be-vietnam-pro/400.css";
 import "@fontsource/be-vietnam-pro/500.css";
 import "@fontsource/be-vietnam-pro/600.css";
@@ -56,6 +61,7 @@ function applySchemeMeta(stored) {
 
 export function App({ dataSource, variant = "web" }) {
   const [bundle, setBundle] = useState(null);
+  const [isDemoMode, setIsDemoMode] = useState(false);
   const [initializing, setInitializing] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -138,6 +144,7 @@ export function App({ dataSource, variant = "web" }) {
     try {
       const data = await actionFn();
       if (data) {
+        setIsDemoMode(false);
         setBundle(data);
       } else {
         setError("Chưa tìm thấy phiên MyBK đang đăng nhập. Hãy mở MyBK trước rồi thử lại.");
@@ -149,7 +156,24 @@ export function App({ dataSource, variant = "web" }) {
     }
   };
 
+  const handleStartDemo = () => {
+    setIsDemoMode(true);
+    setError("");
+    setEarlyGrades([]);
+    setLoadedEarlySemester(null);
+    setEarlyError("");
+    setMergeEarlyEnabled(false);
+    setProjectedSemesters([]);
+    setActiveTab("overview");
+    setBundle(createDemoBundle());
+  };
+
   const handleRefresh = async () => {
+    if (isDemoMode) {
+      setError("");
+      setBundle(createDemoBundle());
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -163,8 +187,12 @@ export function App({ dataSource, variant = "web" }) {
   };
 
   const handleLogout = async () => {
-    await dataSource.logout?.();
+    if (!isDemoMode) {
+      await dataSource.logout?.();
+    }
+    setIsDemoMode(false);
     setBundle(null);
+    setError("");
     setEarlyGrades([]);
     setLoadedEarlySemester(null);
     setEarlyError("");
@@ -174,6 +202,12 @@ export function App({ dataSource, variant = "web" }) {
   };
 
   const handleFetchEarly = async (semester) => {
+    if (isDemoMode) {
+      setEarlyError("");
+      setEarlyGrades(createDemoEarlyGrades());
+      setLoadedEarlySemester(semester);
+      return true;
+    }
     setEarlyLoading(true);
     setEarlyError("");
     try {
@@ -222,6 +256,7 @@ export function App({ dataSource, variant = "web" }) {
         <LoginView
           dataSource={dataSource}
           onAuthenticated={handleAuthAction}
+          onStartDemo={handleStartDemo}
           loading={loading}
           error={error}
           effectiveScheme={effectiveScheme}
@@ -295,6 +330,15 @@ export function App({ dataSource, variant = "web" }) {
       </header>
 
       <main className="bk-main">
+        {isDemoMode && (
+          <div className="notice notice-info row-between" role="status">
+            <span>Đang xem chế độ dữ liệu mẫu · Không kết nối MyBK</span>
+            <button type="button" className="btn btn-sm" onClick={handleLogout}>
+              Thoát chế độ mẫu
+            </button>
+          </div>
+        )}
+
         {error && (
           <div className="notice notice-danger" role="alert">
             {error}
