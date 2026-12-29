@@ -7,6 +7,7 @@ import {
   buildAutoPlannedCourses,
   evaluateRoadmapScenario,
   rankRetakeCandidates,
+  reconcileRoadmapWithTranscript,
   simulateScenario,
 } from "@bksc/core";
 import { EASE_OUT, NumberTicker, SPRING_PILL } from "../components/MotionPrimitives.jsx";
@@ -71,6 +72,8 @@ export function SimulatorTab({
   ctdtBlocks,
   currentSemesterCode = "20261",
   transcriptCourses = [],
+  earlyGrades = [],
+  mergeEarlyEnabled = false,
   onProjectedTrendChange,
 }) {
   const [scenariosState, setScenariosState] = useState(() =>
@@ -149,6 +152,33 @@ export function SimulatorTab({
   const activeEntry = useMemo(
     () => evaluatedEntries.find((e) => e.id === activeScenario.id) || evaluatedEntries[0],
     [evaluatedEntries, activeScenario.id]
+  );
+
+  const roadmapReconciliation = useMemo(
+    () =>
+      activeIsRoadmap
+        ? reconcileRoadmapWithTranscript({
+            semesters: activeScenario.semesters,
+            transcriptCourses,
+            earlyGrades,
+            mergeEarlyEnabled,
+            baseSummary,
+            profile,
+            ctdtBlocks,
+            tuitionConfig: activeScenario.tuitionConfig,
+          })
+        : null,
+    [
+      activeIsRoadmap,
+      activeScenario.semesters,
+      activeScenario.tuitionConfig,
+      transcriptCourses,
+      earlyGrades,
+      mergeEarlyEnabled,
+      baseSummary,
+      profile,
+      ctdtBlocks,
+    ]
   );
 
   const projectedTrendPoints = useMemo(
@@ -321,6 +351,29 @@ export function SimulatorTab({
       activeIsRoadmap
         ? `Đã lưu ${selectedCourses.length} môn cải thiện vào Danh sách môn của kịch bản "${activeScenario.name}". Lộ trình học kỳ đang bật nên GPA lộ trình sẽ không tự thay đổi trừ khi bạn thêm các môn này vào một học kỳ.`
         : `Đã áp dụng ${selectedCourses.length} môn cải thiện vào kịch bản "${activeScenario.name}".`
+    );
+  };
+
+  const handleApplyReconciledSemesters = (nextSemesters, sug) => {
+    if (!Array.isArray(nextSemesters)) return;
+    updateActiveScenario((sc) => ({
+      ...sc,
+      mode: nextSemesters.length > 0 ? "roadmap" : "flat",
+      semesters: nextSemesters,
+    }));
+    setStatusMsg(
+      `Đã áp dụng phương án "${sug?.title || "Cập nhật lộ trình"}" cho kịch bản "${activeScenario.name}" (${nextSemesters.length} học kỳ còn lại). Bấm "Lưu tạm" để lưu vào trình duyệt.`
+    );
+  };
+
+  const handleApplyReconciledOptimization = (sug) => {
+    const selected = Array.isArray(sug?.selectedCourses) ? sug.selectedCourses : [];
+    if (selected.length === 0) return;
+    handleApplyRetakes(
+      selected.map((c) => ({
+        maMonHoc: c.maMonHoc,
+        targetLetter: c.targetLetter || "A",
+      }))
     );
   };
 
@@ -698,6 +751,22 @@ export function SimulatorTab({
         </div>
       </div>
 
+      {roadmapReconciliation?.hasReconcilableSemesters && subView !== "roadmap" && (
+        <div className="notice notice-info row-between" role="status">
+          <span>
+            Đã có điểm thực tế cho {roadmapReconciliation.reconciledSemesters.length} học kỳ
+            trong lộ trình đang bật.
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setSubView("roadmap")}
+          >
+            Xem đối soát
+          </button>
+        </div>
+      )}
+
       {subView === "flat" && (
         <div className="stack">
           {activeIsRoadmap && (
@@ -947,6 +1016,7 @@ export function SimulatorTab({
           semesters={activeScenario.semesters}
           tuitionConfig={activeScenario.tuitionConfig}
           evaluation={activeIsRoadmap ? activeEntry?.evaluated : null}
+          reconciliation={roadmapReconciliation}
           defaultLetter={defaultLetter}
           onChangeDefaultLetter={setDefaultLetter}
           onChangeTuitionConfig={(nextCfg) =>
@@ -959,6 +1029,9 @@ export function SimulatorTab({
               semesters: nextSems,
             }))
           }
+          onApplyReconciledSemesters={handleApplyReconciledSemesters}
+          onApplyReconciledOptimization={handleApplyReconciledOptimization}
+          onOpenOptimizer={() => setSubView("optimizer")}
           onNotify={setStatusMsg}
         />
       )}

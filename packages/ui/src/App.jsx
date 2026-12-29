@@ -507,6 +507,8 @@ export function App({ dataSource, variant = "web" }) {
             ctdtBlocks={bundle.ctdtBlocks}
             currentSemesterCode={bundle.currentSemesterCode}
             transcriptCourses={bundle.transcriptCourses}
+            earlyGrades={earlyGrades}
+            mergeEarlyEnabled={mergeEarlyEnabled}
             onProjectedTrendChange={handleProjectedTrendChange}
           />
         </AnimatedPanel>

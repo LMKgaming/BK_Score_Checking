@@ -11,6 +11,7 @@ import {
   parseStudentProgramInfo,
 } from "@bksc/core";
 import { formatVnd } from "./ScenarioComparison.jsx";
+import { RoadmapReconcileCard } from "./RoadmapReconcileCard.jsx";
 import {
   IconAlertTriangle,
   IconAward,
@@ -84,10 +85,14 @@ export function RoadmapPanel({
   semesters = [],
   tuitionConfig = {},
   evaluation,
+  reconciliation = null,
   defaultLetter = "A",
   onChangeDefaultLetter,
   onChangeTuitionConfig,
   onChangeSemesters,
+  onApplyReconciledSemesters,
+  onApplyReconciledOptimization,
+  onOpenOptimizer,
   onNotify,
 }) {
   const [includeSummer, setIncludeSummer] = useState(false);
@@ -370,6 +375,15 @@ export function RoadmapPanel({
           </button>
         </div>
       </section>
+
+      {reconciliation?.hasReconcilableSemesters && (
+        <RoadmapReconcileCard
+          reconciliation={reconciliation}
+          onApplySemesters={onApplyReconciledSemesters}
+          onApplyRetakeOptimization={onApplyReconciledOptimization}
+          onOpenOptimizer={onOpenOptimizer}
+        />
+      )}
 
       {sortedSemesters.length === 0 ? (
         <section className="panel">
