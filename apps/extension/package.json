@@ -1,6 +1,6 @@
 {
   "name": "@bksc/extension",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "description": "Chrome/Edge Manifest V3 Extension for BK Score & GPA Planner",
   "type": "module",
   "scripts": {
