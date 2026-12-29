@@ -240,8 +240,10 @@ export function RoadmapReconcileCard({
               const isPrimary = sug.id === primarySuggestionId;
               const isOptimize = sug.type === "optimize_retakes";
               const canApply = isOptimize
-                ? sug.feasible !== false
-                : sug.feasible !== false && Array.isArray(sug.nextSemesters);
+                ? Boolean(sug.feasible) &&
+                  Array.isArray(sug.selectedCourses) &&
+                  sug.selectedCourses.length > 0
+                : Boolean(sug.feasible) && Array.isArray(sug.nextSemesters);
               const showGoldMedalReasons =
                 (sug.willBeOverdue || sug.willExceedRetakeLimit) &&
                 Array.isArray(sug.goldMedalReasons) &&
@@ -296,7 +298,7 @@ export function RoadmapReconcileCard({
                     ) : (
                       typeof sug.estimatedExtraTuition === "number" && (
                         <span>
-                          Học phí:{" "}
+                          Học phí cải thiện ước tính:{" "}
                           <strong className="mono tabular">
                             {formatVnd(sug.estimatedExtraTuition)}
                           </strong>

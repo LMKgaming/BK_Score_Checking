@@ -144,7 +144,7 @@ function buildActualGradeLookups(transcriptCourses, earlyGrades, mergeEarlyEnabl
   return { actualBySem5, actualLatestByCode };
 }
 
-function buildPlannedBaseSummary(baseSummary, reconciledSemesters, sortedSemesters) {
+export function buildPlannedBaseSummary(baseSummary, reconciledSemesters, sortedSemesters) {
   const deduped = Array.isArray(baseSummary?.dedupedCourses)
     ? baseSummary.dedupedCourses
     : [];
@@ -189,7 +189,12 @@ function buildPlannedBaseSummary(baseSummary, reconciledSemesters, sortedSemeste
       if (matched) {
         const pLetter = matched.plannedLetter;
         const pGpa4 = LETTER_TO_GPA4[pLetter] ?? 0;
-        const clearFailRetake = !matched.actualPassed && pLetter !== "F" && !matched.isRetake && c.isRetake;
+        const plannedPassed = isCoursePassed(
+          { diemChu: pLetter, gpa4: pGpa4 },
+          { isGraduation: Boolean(matched.isGraduation) }
+        );
+        const clearFailRetake =
+          !matched.actualPassed && plannedPassed && !matched.isRetake && c.isRetake;
         if (clearFailRetake) {
           retakeAdjust += Number(c.soTinChi ?? c.credits) || 0;
         }

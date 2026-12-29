@@ -160,12 +160,12 @@ function seedSavedRoadmap(mssv, profile, semesters, name = "Lộ trình chính")
   );
 }
 
-function makeDataSource(bundle) {
+function makeDataSource(bundle, earlyBySem = {}) {
   return {
     mode: "extension",
     loadInitialData: vi.fn().mockResolvedValue(bundle),
     refresh: vi.fn().mockResolvedValue(bundle),
-    fetchEarlyGrades: vi.fn().mockResolvedValue([]),
+    fetchEarlyGrades: vi.fn(async (sem) => earlyBySem[String(sem)] || []),
     logout: vi.fn().mockResolvedValue(undefined),
   };
 }
@@ -321,6 +321,18 @@ describe("4-Year Student Lifecycle Roadmap Reconciliation E2E", () => {
     expect(within(simPanel).getAllByText("HK1 2027–2028").length).toBeGreaterThan(0);
     expect(within(simPanel).getByText("Học lại")).toBeInTheDocument();
     expect(within(simPanel).getByText(/8\/8 HK chính/i)).toBeInTheDocument();
+    expect(within(simPanel).getByText(/Đã áp dụng và tự động lưu/i)).toBeInTheDocument();
+
+    // Auto-saved to localStorage without clicking "Lưu tạm"
+    const savedRaw = localStorage.getItem(getScenariosStorageKey("2610801"));
+    expect(savedRaw).not.toBeNull();
+    const savedState = JSON.parse(savedRaw);
+    const savedSc = savedState.scenarios.find((s) => s.id === savedState.activeId);
+    expect(savedSc.mode).toBe("roadmap");
+    expect(savedSc.semesters.some((s) => s.semCode === "20262")).toBe(false);
+    const savedHk271 = savedSc.semesters.find((s) => s.semCode === "20271");
+    expect(savedHk271).toBeDefined();
+    expect(savedHk271.retakes.some((r) => r.code === "MT1005")).toBe(true);
     assertControlsAndCleanDom(container);
   });
 
@@ -602,5 +614,183 @@ describe("4-Year Student Lifecycle Roadmap Reconciliation E2E", () => {
     expect(within(simPanel).getByText("Học lại")).toBeInTheDocument();
     expect(within(simPanel).getByText("Giảm 45% mức TC thấp")).toBeInTheDocument();
     assertControlsAndCleanDom(container);
+  });
+
+  it("Early grades (2510805, K25 CQ KHMT): honors earlyGrades only when Tính kèm GPA dự kiến is checked, auto-saves on apply, and persists across reload", async () => {
+    const profile = {
+      mssv: "2510805",
+      fullName: "VO THANH TUAN",
+      classCode: "MT25KHMT",
+      faculty: "Khoa KH&KT Máy tính",
+      programName: "Khoa học Máy tính",
+      applyYear: "2025",
+    };
+
+    const transcriptCourses = [
+      { maHocKy: "20251", maMonHoc: "MT1003", tenMonHoc: "Giải tích 1", soTinChi: 4, diemSo: 8.8, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "CO1005", tenMonHoc: "Nhập môn điện toán", soTinChi: 3, diemSo: 8.2, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "MT1005", tenMonHoc: "Giải tích 2", soTinChi: 4, diemSo: 8.1, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "CO1027", tenMonHoc: "Kỹ thuật lập trình", soTinChi: 4, diemSo: 8.3, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20261", maMonHoc: "CO2003", tenMonHoc: "Cấu trúc dữ liệu & Giải thuật", soTinChi: 4, diemSo: 8.4, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20261", maMonHoc: "CO2011", tenMonHoc: "Kiến trúc máy tính", soTinChi: 4, diemSo: 8.0, diemChu: "B+", diemDat: "1" },
+    ];
+
+    const blocks = [
+      {
+        id: "core",
+        name: "Cơ sở & Chuyên ngành",
+        isRequired: true,
+        requiredCredits: 40,
+        courses: [
+          { maMonHoc: "MT1003", tenMonHoc: "Giải tích 1", soTinChi: 4 },
+          { maMonHoc: "CO1005", tenMonHoc: "Nhập môn điện toán", soTinChi: 3 },
+          { maMonHoc: "MT1005", tenMonHoc: "Giải tích 2", soTinChi: 4 },
+          { maMonHoc: "CO1027", tenMonHoc: "Kỹ thuật lập trình", soTinChi: 4 },
+          { maMonHoc: "CO2003", tenMonHoc: "Cấu trúc dữ liệu & Giải thuật", soTinChi: 4 },
+          { maMonHoc: "CO2011", tenMonHoc: "Kiến trúc máy tính", soTinChi: 4 },
+          { maMonHoc: "CO2013", tenMonHoc: "Hệ điều hành", soTinChi: 4 },
+          { maMonHoc: "CO2017", tenMonHoc: "Mạng máy tính", soTinChi: 4 },
+          { maMonHoc: "CO3001", tenMonHoc: "Công nghệ phần mềm", soTinChi: 4 },
+          { maMonHoc: "CO3005", tenMonHoc: "Nguyên lý ngôn ngữ lập trình", soTinChi: 4 },
+        ],
+      },
+    ];
+
+    const savedSemesters = [
+      {
+        semCode: "20262",
+        isSummer: false,
+        courses: [
+          { id: "e1", code: "CO2013", name: "Hệ điều hành", credits: 4, letter: "B+" },
+          { id: "e2", code: "CO2017", name: "Mạng máy tính", credits: 4, letter: "B+" },
+        ],
+        retakes: [],
+      },
+      {
+        semCode: "20271",
+        isSummer: false,
+        courses: [
+          { id: "e3", code: "CO3001", name: "Công nghệ phần mềm", credits: 4, letter: "B+" },
+          { id: "e4", code: "CO3005", name: "Nguyên lý ngôn ngữ lập trình", credits: 4, letter: "B+" },
+        ],
+        retakes: [],
+      },
+    ];
+
+    seedSavedRoadmap("2510805", profile, savedSemesters);
+    const bundle = buildBundle({
+      profile,
+      requiredCredits: 128,
+      transcriptCourses,
+      blocks,
+      currentSemesterCode: "262",
+    });
+
+    const early262 = [
+      {
+        maHocKy: "20262",
+        maMonHoc: "CO2013",
+        tenMonHoc: "Hệ điều hành",
+        soTinChi: 4,
+        totalGrade: 8.9,
+        diemChu: "A",
+        components: [],
+      },
+      {
+        maHocKy: "20262",
+        maMonHoc: "CO2017",
+        tenMonHoc: "Mạng máy tính",
+        soTinChi: 4,
+        totalGrade: 3.0,
+        diemChu: "F",
+        components: [],
+      },
+    ];
+
+    const dataSource = makeDataSource(bundle, { "262": early262 });
+    const firstRender = render(<App dataSource={dataSource} />);
+    await screen.findByRole("tabpanel", { name: /Tổng quan/i });
+
+    // 1. Open Bảng điểm -> pick 20262 -> click Tải điểm mới
+    fireEvent.click(screen.getByRole("tab", { name: /^Bảng điểm$/i }));
+    const transcriptPanel = screen.getByRole("tabpanel", { name: /Bảng điểm/i });
+    expect(transcriptPanel.querySelector("details")).toBeNull();
+
+    const semSelect = within(transcriptPanel).getByLabelText(/Lọc theo học kỳ/i);
+    expect(within(semSelect).getByRole("option", { name: /HK2 2026–2027/i })).toHaveValue("20262");
+    fireEvent.change(semSelect, { target: { value: "20262" } });
+    expect(semSelect).toHaveValue("20262");
+
+    fireEvent.click(within(transcriptPanel).getByRole("button", { name: /Tải điểm mới/i }));
+    const mergeCheckbox = await within(transcriptPanel).findByLabelText(/Tính kèm GPA dự kiến/i);
+    expect(dataSource.fetchEarlyGrades).toHaveBeenCalledWith("262");
+    expect(mergeCheckbox).not.toBeChecked();
+
+    // 2. While Tính kèm GPA dự kiến is unchecked -> switch to Thử tính điểm -> NO Xem đối soát & NO reconcile card
+    fireEvent.click(screen.getByRole("tab", { name: /^Thử tính điểm$/i }));
+    const simPanel = screen.getByRole("tabpanel", { name: /Thử tính điểm/i });
+    expect(within(simPanel).queryByRole("button", { name: /Xem đối soát/i })).toBeNull();
+    expect(simPanel.querySelector('[aria-label="Đối soát lộ trình thực tế"]')).toBeNull();
+
+    // 3. Return to Bảng điểm -> check Tính kèm GPA dự kiến -> switch to Thử tính điểm -> Xem đối soát
+    fireEvent.click(screen.getByRole("tab", { name: /^Bảng điểm$/i }));
+    const mergeCheckboxAgain = within(screen.getByRole("tabpanel", { name: /Bảng điểm/i })).getByLabelText(
+      /Tính kèm GPA dự kiến/i
+    );
+    fireEvent.click(mergeCheckboxAgain);
+    expect(mergeCheckboxAgain).toBeChecked();
+
+    fireEvent.click(screen.getByRole("tab", { name: /^Thử tính điểm$/i }));
+    const simPanelAfter = screen.getByRole("tabpanel", { name: /Thử tính điểm/i });
+    const viewReconcileBtn = within(simPanelAfter).getByRole("button", { name: /Xem đối soát/i });
+    fireEvent.click(viewReconcileBtn);
+
+    const reconcileRegion = within(simPanelAfter).getByRole("region", {
+      name: /Đối soát lộ trình thực tế/i,
+    });
+    expect(within(reconcileRegion).getByText("Có môn chưa đạt")).toBeInTheDocument();
+    expect(within(reconcileRegion).getByText("CO2013")).toBeInTheDocument();
+    expect(within(reconcileRegion).getByText("Vượt kỳ vọng")).toBeInTheDocument();
+    expect(within(reconcileRegion).getByText("CO2017")).toBeInTheDocument();
+    expect(within(reconcileRegion).getByText("Chưa đạt")).toBeInTheDocument();
+    assertControlsAndCleanDom(firstRender.container);
+
+    // 4. Click 1-click apply "Tự xếp học lại môn chưa đạt" -> verify localStorage auto-saved
+    const scheduleBtn = within(reconcileRegion).getByRole("button", {
+      name: /Tự xếp học lại môn chưa đạt/i,
+    });
+    fireEvent.click(scheduleBtn);
+    expect(within(simPanelAfter).getByText(/Đã áp dụng và tự động lưu/i)).toBeInTheDocument();
+
+    const savedRaw = localStorage.getItem(getScenariosStorageKey("2510805"));
+    expect(savedRaw).not.toBeNull();
+    const savedState = JSON.parse(savedRaw);
+    const savedSc = savedState.scenarios.find((s) => s.id === savedState.activeId);
+    expect(savedSc.mode).toBe("roadmap");
+    expect(savedSc.semesters.some((s) => s.semCode === "20262")).toBe(false);
+    const savedHk271 = savedSc.semesters.find((s) => s.semCode === "20271");
+    expect(savedHk271).toBeDefined();
+    expect(savedHk271.retakes.some((r) => r.code === "CO2017")).toBe(true);
+
+    // 5. Unmount & re-render with same 2510805 data -> verify persisted reconciled roadmap is loaded
+    cleanup();
+    const secondRender = render(<App dataSource={makeDataSource(bundle, { "262": early262 })} />);
+    await screen.findByRole("tabpanel", { name: /Tổng quan/i });
+
+    fireEvent.click(screen.getByRole("tab", { name: /^Bảng điểm$/i }));
+    const transcriptPanel2 = screen.getByRole("tabpanel", { name: /Bảng điểm/i });
+    expect(transcriptPanel2.querySelector("details")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /^Thử tính điểm$/i }));
+    const simPanel2 = screen.getByRole("tabpanel", { name: /Thử tính điểm/i });
+    fireEvent.click(within(simPanel2).getByRole("button", { name: /^Lộ trình học kỳ$/i }));
+
+    expect(within(simPanel2).queryByText("HK2 2026–2027")).not.toBeInTheDocument();
+    expect(within(simPanel2).getAllByText("HK1 2027–2028").length).toBeGreaterThan(0);
+    expect(within(simPanel2).getByText("Mạng máy tính")).toBeInTheDocument();
+    expect(within(simPanel2).getByText("Học lại")).toBeInTheDocument();
+
+    // 6. Assert clean DOM invariants
+    assertControlsAndCleanDom(secondRender.container);
   });
 });
