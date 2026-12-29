@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BK Score & GPA Planner",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "description": "Tính GPA, dự đoán xếp loại tốt nghiệp và thử điểm trực tiếp từ MyBK.",
   "permissions": ["sidePanel", "tabs", "scripting", "storage"],
   "host_permissions": ["https://mybk.hcmut.edu.vn/*"],

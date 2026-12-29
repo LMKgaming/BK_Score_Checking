@@ -9,6 +9,7 @@ import {
   GradeDistribution,
 } from "../components/VisualWidgets.jsx";
 import { GpaTrendChart } from "../components/GpaTrendChart.jsx";
+import { MilestonesCard } from "../components/MilestonesCard.jsx";
 import { IconChevronDown } from "../components/Icons.jsx";
 
 function getCurrentStanding(gpa4Round2, gradedCredits = 0) {
@@ -44,6 +45,10 @@ export function OverviewTab({
   predictions,
   mergeEarlyEnabled,
   scholarshipSemesters = [],
+  projectedSemesters = [],
+  ctdtBlocks = [],
+  transcriptCourses = [],
+  socialWork = null,
 }) {
   const hasGraded = (Number(summary.gradedCredits) || 0) > 0;
   const standing = getCurrentStanding(summary.gpa4Round2, summary.gradedCredits);
@@ -283,7 +288,10 @@ export function OverviewTab({
               <h2>Xu hướng GPA</h2>
               <p className="section-sub">Học kỳ &amp; tích lũy</p>
             </div>
-            <GpaTrendChart semesters={scholarshipSemesters} />
+            <GpaTrendChart
+              semesters={scholarshipSemesters}
+              projectedSemesters={projectedSemesters}
+            />
           </section>
 
           <section className="bento-card">
@@ -295,6 +303,16 @@ export function OverviewTab({
           </section>
         </div>
       </div>
+
+      {/* Row 3: Graduation Milestones & Unlock Gates */}
+      <MilestonesCard
+        key={profile?.mssv || "anon"}
+        profile={profile}
+        gpaSummary={summary}
+        ctdtBlocks={ctdtBlocks}
+        transcriptCourses={transcriptCourses}
+        socialWork={socialWork}
+      />
     </div>
   );
 }

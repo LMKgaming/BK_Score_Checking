@@ -1,3 +1,4 @@
+import { isCoursePassed, isGraduationCourse, normalizeVi } from "./academicRules.js";
 import {
   LATEST_ATTEMPT_POLICY_SEMESTER,
   LETTER_TO_GPA4,
@@ -81,6 +82,328 @@ function buildElectiveOnlyCodes(ctdtBlocks) {
     if (!requiredCodes.has(code)) onlyElective.add(code);
   }
   return onlyElective;
+}
+
+function isFreeElectiveBlock(block) {
+  if (block?.isRequired) return false;
+  const text = normalizeVi(`${block?.name || ""} ${block?.groupType || ""}`);
+  return /tu chon tu do|tin chi tu do|free elective/.test(text);
+}
+
+function isSpilloverSourceBlock(block) {
+  if (block?.isRequired || isFreeElectiveBlock(block)) return false;
+  const text = normalizeVi(`${block?.name || ""} ${block?.groupType || ""}`);
+  if (/dai cuong|ngoai ngu|anh van|phap van|tieng nhat|the chat|quoc phong|chinh tri|xa hoi|ky nang/.test(text)) {
+    return false;
+  }
+  return true;
+}
+
+function pickOptimalElectiveSubset(courses, requiredCredits, baseCredits, basePoints4) {
+  const n = courses.length;
+  if (n > 20) {
+    const sorted = [...courses].sort((a, b) => {
+      if (Math.abs(b.gpa4 - a.gpa4) > 1e-9) return b.gpa4 - a.gpa4;
+      return b.diemSo - a.diemSo;
+    });
+    const picked = [];
+    let sum = 0;
+    for (const c of sorted) {
+      if (sum >= requiredCredits) break;
+      picked.push(c);
+      sum += c.soTinChi;
+    }
+    return picked;
+  }
+
+  const credits = courses.map((c) => c.soTinChi);
+  const pts4 = courses.map((c) => c.gpa4 * c.soTinChi);
+  const pts10 = courses.map((c) => c.diemSo * c.soTinChi);
+  const suffixCredits = new Array(n + 1).fill(0);
+  for (let i = n - 1; i >= 0; i--) {
+    suffixCredits[i] = suffixCredits[i + 1] + credits[i];
+  }
+
+  let bestMask = -1;
+  let bestGpa4 = -Infinity;
+  let bestPts10 = -Infinity;
+  let bestCredits = Infinity;
+
+  function dfs(idx, mask, subCredits, subPts4, subPts10) {
+    if (subCredits + suffixCredits[idx] < requiredCredits) return;
+
+    if (idx === n) {
+      const totalCredits = baseCredits + subCredits;
+      const gpa4 = (basePoints4 + subPts4) / totalCredits;
+      const gpaBetter = gpa4 > bestGpa4 + 1e-12;
+      const gpaTie = Math.abs(gpa4 - bestGpa4) <= 1e-12;
+      const pts10Better = subPts10 > bestPts10 + 1e-12;
+      const pts10Tie = Math.abs(subPts10 - bestPts10) <= 1e-12;
+
+      if (
+        bestMask === -1 ||
+        gpaBetter ||
+        (gpaTie && pts10Better) ||
+        (gpaTie && pts10Tie && subCredits < bestCredits)
+      ) {
+        bestMask = mask;
+        bestGpa4 = gpa4;
+        bestPts10 = subPts10;
+        bestCredits = subCredits;
+      }
+      return;
+    }
+
+    dfs(
+      idx + 1,
+      mask | (1 << idx),
+      subCredits + credits[idx],
+      subPts4 + pts4[idx],
+      subPts10 + pts10[idx]
+    );
+    dfs(idx + 1, mask, subCredits, subPts4, subPts10);
+  }
+
+  dfs(0, 0, 0, 0, 0);
+
+  const picked = [];
+  if (bestMask >= 0) {
+    for (let i = 0; i < n; i++) {
+      if (bestMask & (1 << i)) picked.push(courses[i]);
+    }
+  }
+  return picked;
+}
+
+function pickMinimalCoverElectiveSubset(courses, targetCredits, baseCredits, basePoints4) {
+  if (targetCredits <= 0) return [];
+  const totalCredits = courses.reduce((sum, c) => sum + c.soTinChi, 0);
+  if (totalCredits <= targetCredits) return [...courses];
+
+  const n = courses.length;
+  if (n > 20) {
+    const sorted = [...courses].sort((a, b) => {
+      if (Math.abs(b.gpa4 - a.gpa4) > 1e-9) return b.gpa4 - a.gpa4;
+      return b.diemSo - a.diemSo;
+    });
+    const picked = [];
+    let sum = 0;
+    for (const c of sorted) {
+      if (sum >= targetCredits) break;
+      picked.push(c);
+      sum += c.soTinChi;
+    }
+    return picked;
+  }
+
+  const credits = courses.map((c) => c.soTinChi);
+  const pts4 = courses.map((c) => c.gpa4 * c.soTinChi);
+  const pts10 = courses.map((c) => c.diemSo * c.soTinChi);
+  const suffixCredits = new Array(n + 1).fill(0);
+  for (let i = n - 1; i >= 0; i--) {
+    suffixCredits[i] = suffixCredits[i + 1] + credits[i];
+  }
+
+  let bestMask = -1;
+  let bestGpa4 = -Infinity;
+  let bestPts10 = -Infinity;
+  let bestCredits = Infinity;
+
+  function dfs(idx, mask, subCredits, subPts4, subPts10, minCourseCredit) {
+    if (subCredits >= targetCredits) {
+      if (subCredits - minCourseCredit < targetCredits) {
+        const total = baseCredits + subCredits;
+        const gpa4 = (basePoints4 + subPts4) / total;
+        const gpaBetter = gpa4 > bestGpa4 + 1e-12;
+        const gpaTie = Math.abs(gpa4 - bestGpa4) <= 1e-12;
+        const pts10Better = subPts10 > bestPts10 + 1e-12;
+        const pts10Tie = Math.abs(subPts10 - bestPts10) <= 1e-12;
+
+        if (
+          bestMask === -1 ||
+          gpaBetter ||
+          (gpaTie && pts10Better) ||
+          (gpaTie && pts10Tie && subCredits < bestCredits)
+        ) {
+          bestMask = mask;
+          bestGpa4 = gpa4;
+          bestPts10 = subPts10;
+          bestCredits = subCredits;
+        }
+      }
+      return;
+    }
+
+    if (subCredits + suffixCredits[idx] < targetCredits) return;
+    if (idx === n) return;
+
+    dfs(
+      idx + 1,
+      mask | (1 << idx),
+      subCredits + credits[idx],
+      subPts4 + pts4[idx],
+      subPts10 + pts10[idx],
+      Math.min(minCourseCredit, credits[idx])
+    );
+    dfs(idx + 1, mask, subCredits, subPts4, subPts10, minCourseCredit);
+  }
+
+  dfs(0, 0, 0, 0, 0, Infinity);
+
+  const picked = [];
+  if (bestMask >= 0) {
+    for (let i = 0; i < n; i++) {
+      if (bestMask & (1 << i)) picked.push(courses[i]);
+    }
+  }
+  return picked;
+}
+
+function selectSurplusElectiveExclusions(dedupedCourses, ctdtBlocks) {
+  const emptyResult = () => ({
+    excludedCodes: new Set(),
+    excludedCourses: [],
+    excludedCredits: 0,
+    spilledToFreeCodes: new Set(),
+    spilledToFreeCourses: [],
+    spilledToFreeCredits: 0,
+  });
+
+  const blocks = Array.isArray(ctdtBlocks) ? ctdtBlocks : [];
+  if (blocks.length === 0) {
+    return emptyResult();
+  }
+
+  const requiredCodes = new Set();
+  for (const block of blocks) {
+    if (!block?.isRequired) continue;
+    for (const c of Array.isArray(block?.courses) ? block.courses : []) {
+      const code = String(c?.maMonHoc || "").trim().toUpperCase();
+      if (code) requiredCodes.add(code);
+    }
+  }
+
+  const byCode = new Map(dedupedCourses.map((c) => [c.maMonHoc, c]));
+  const assignedElectiveCodes = new Set();
+  const overflowingBlocks = [];
+  const overflowingCodes = new Set();
+  let freeDeficit = 0;
+
+  for (const block of blocks) {
+    const reqCredits = Number(block?.requiredCredits);
+    if (block?.isRequired || !Number.isFinite(reqCredits) || reqCredits <= 0) continue;
+
+    const exclusivePassed = [];
+    let passedSum = 0;
+    const seenInBlock = new Set();
+
+    for (const raw of Array.isArray(block?.courses) ? block.courses : []) {
+      const code = String(raw?.maMonHoc || "").trim().toUpperCase();
+      if (!code || seenInBlock.has(code)) continue;
+      seenInBlock.add(code);
+      if (requiredCodes.has(code) || assignedElectiveCodes.has(code)) continue;
+      assignedElectiveCodes.add(code);
+
+      const course = byCode.get(code);
+      if (!course || !isCoursePassed(course, { isGraduation: course.requiresMinC })) continue;
+      exclusivePassed.push(course);
+      passedSum += course.soTinChi;
+    }
+
+    if (isFreeElectiveBlock(block)) {
+      const existingFreeCredits = Math.max(passedSum, Math.max(0, Number(block?.earnedCredits) || 0));
+      freeDeficit += Math.max(0, reqCredits - existingFreeCredits);
+      if (passedSum > reqCredits) {
+        overflowingBlocks.push({ requiredCredits: reqCredits, courses: exclusivePassed, canSpillover: false });
+        for (const c of exclusivePassed) overflowingCodes.add(c.maMonHoc);
+      }
+    } else if (passedSum > reqCredits) {
+      overflowingBlocks.push({
+        requiredCredits: reqCredits,
+        courses: exclusivePassed,
+        canSpillover: isSpilloverSourceBlock(block),
+      });
+      for (const c of exclusivePassed) overflowingCodes.add(c.maMonHoc);
+    }
+  }
+
+  if (overflowingBlocks.length === 0) {
+    return emptyResult();
+  }
+
+  let baseCredits = 0;
+  let basePoints4 = 0;
+  for (const c of dedupedCourses) {
+    if (overflowingCodes.has(c.maMonHoc)) continue;
+    baseCredits += c.soTinChi;
+    basePoints4 += c.gpa4 * c.soTinChi;
+  }
+
+  const excludedCodes = new Set();
+  const excludedCourses = [];
+  let excludedCredits = 0;
+  const spilloverCandidates = [];
+
+  for (const { requiredCredits, courses, canSpillover } of overflowingBlocks) {
+    const picked = pickOptimalElectiveSubset(courses, requiredCredits, baseCredits, basePoints4);
+    const pickedCodes = new Set(picked.map((c) => c.maMonHoc));
+
+    for (const c of picked) {
+      baseCredits += c.soTinChi;
+      basePoints4 += c.gpa4 * c.soTinChi;
+    }
+    for (const c of courses) {
+      if (!pickedCodes.has(c.maMonHoc)) {
+        if (canSpillover) {
+          spilloverCandidates.push(c);
+        } else {
+          excludedCodes.add(c.maMonHoc);
+          excludedCourses.push(c);
+          excludedCredits += c.soTinChi;
+        }
+      }
+    }
+  }
+
+  const spilledToFreeCodes = new Set();
+  const spilledToFreeCourses = [];
+  let spilledToFreeCredits = 0;
+
+  if (freeDeficit > 0 && spilloverCandidates.length > 0) {
+    const spilled = pickMinimalCoverElectiveSubset(
+      spilloverCandidates,
+      freeDeficit,
+      baseCredits,
+      basePoints4
+    );
+    const spilledSet = new Set(spilled.map((c) => c.maMonHoc));
+    for (const c of spilloverCandidates) {
+      if (spilledSet.has(c.maMonHoc)) {
+        spilledToFreeCodes.add(c.maMonHoc);
+        spilledToFreeCourses.push(c);
+        spilledToFreeCredits += c.soTinChi;
+      } else {
+        excludedCodes.add(c.maMonHoc);
+        excludedCourses.push(c);
+        excludedCredits += c.soTinChi;
+      }
+    }
+  } else {
+    for (const c of spilloverCandidates) {
+      excludedCodes.add(c.maMonHoc);
+      excludedCourses.push(c);
+      excludedCredits += c.soTinChi;
+    }
+  }
+
+  return {
+    excludedCodes,
+    excludedCourses,
+    excludedCredits,
+    spilledToFreeCodes,
+    spilledToFreeCourses,
+    spilledToFreeCredits,
+  };
 }
 
 export function deduplicateCourses(rows, { electiveOnlyCodes } = {}) {
@@ -265,6 +588,19 @@ export function calculateExactGpa(
     { electiveOnlyCodes }
   );
 
+  const annotatedDeduped = deduped.map((c) => ({
+    ...c,
+    requiresMinC: isGraduationCourse(c, ctdtBlocks),
+  }));
+
+  const {
+    excludedCodes: excludedSurplusCodes,
+    excludedCourses: excludedSurplusElectiveCourses,
+    excludedCredits: excludedSurplusElectiveCredits,
+    spilledToFreeCourses,
+    spilledToFreeCredits,
+  } = selectSurplusElectiveExclusions(annotatedDeduped, ctdtBlocks);
+
   const exemptSeen = new Set();
   let exemptCredits = 0;
   for (const row of baseRows) {
@@ -280,9 +616,10 @@ export function calculateExactGpa(
   let totalGradePoints4 = 0;
   let totalWeighted10 = 0;
 
-  for (const c of deduped) {
+  for (const c of annotatedDeduped) {
+    if (excludedSurplusCodes.has(c.maMonHoc)) continue;
     gradedCredits += c.soTinChi;
-    if (c.diemChu !== "F" && c.gpa4 > 0) {
+    if (isCoursePassed(c, { isGraduation: c.requiresMinC })) {
       passedGradedCredits += c.soTinChi;
     }
     totalGradePoints4 += c.gpa4 * c.soTinChi;
@@ -320,8 +657,307 @@ export function calculateExactGpa(
     failedElectiveCredits,
     retakeRatio: roundTo(retakeRatio, 4),
     exceedsRetakeLimit: retakeRatio > RETAKE_DEMOTION_RATIO,
-    dedupedCourses: deduped,
+    dedupedCourses: annotatedDeduped,
+    excludedSurplusElectiveCourses,
+    excludedSurplusElectiveCredits,
+    spilledToFreeElectiveCourses: spilledToFreeCourses,
+    spilledToFreeElectiveCredits: spilledToFreeCredits,
     mergedEarlyCount,
     mergedEarlyCredits,
+  };
+}
+
+const KKHT_NOTE = "Chỉ xét học lực, chưa gồm ĐRL & quỹ Khoa";
+
+function normalizeSemesterCode5(code) {
+  const num = parseSemesterNumeric(code);
+  return num >= 10000 && num < 99999 ? String(num) : "";
+}
+
+function getSemesterStanding(gradedCredits, gpa4Round2) {
+  if (gradedCredits === 0) return "Chưa có điểm";
+  if (gpa4Round2 >= 3.6) return "Xuất sắc";
+  if (gpa4Round2 >= 3.2) return "Giỏi";
+  if (gpa4Round2 >= 2.5) return "Khá";
+  if (gpa4Round2 >= 2.0) return "Trung bình";
+  if (gpa4Round2 >= 1.0) return "Yếu";
+  return "Kém";
+}
+
+function evaluateKkhtAcademic(targetSem, gradedCredits, failedCredits, hasBelow5, gpa4Round2) {
+  const term = targetSem ? targetSem.slice(4) : "";
+  if (term === "3") {
+    return {
+      eligible: false,
+      tier: null,
+      reason: "Học kỳ hè không xét học bổng KKHT",
+      note: KKHT_NOTE,
+    };
+  }
+  if (term !== "1" && term !== "2") {
+    return {
+      eligible: false,
+      tier: null,
+      reason: "Học kỳ không xét học bổng KKHT",
+      note: KKHT_NOTE,
+    };
+  }
+  if (gradedCredits === 0) {
+    return {
+      eligible: false,
+      tier: null,
+      reason: "Chưa có môn tính điểm",
+      note: KKHT_NOTE,
+    };
+  }
+  if (gradedCredits < 14) {
+    return {
+      eligible: false,
+      tier: null,
+      reason: `Chưa đủ 14 TC tính điểm (${gradedCredits} TC)`,
+      note: KKHT_NOTE,
+    };
+  }
+  if (failedCredits > 0 || hasBelow5) {
+    return {
+      eligible: false,
+      tier: null,
+      reason: "Có môn chưa đạt hoặc dưới 5.0",
+      note: KKHT_NOTE,
+    };
+  }
+  if (gpa4Round2 < 2.5) {
+    return {
+      eligible: false,
+      tier: null,
+      reason: "GPA kỳ dưới 2.50",
+      note: KKHT_NOTE,
+    };
+  }
+
+  const tier = gpa4Round2 >= 3.6 ? "Xuất sắc" : gpa4Round2 >= 3.2 ? "Giỏi" : "Khá";
+  return {
+    eligible: true,
+    tier,
+    reason: `Đủ chuẩn học lực (${tier})`,
+    note: KKHT_NOTE,
+  };
+}
+
+export function calculateSemesterSummary(courses, semesterCode) {
+  const targetSem = normalizeSemesterCode5(semesterCode);
+  const rows = Array.isArray(courses) ? courses : [];
+  const semRows = targetSem
+    ? rows.filter((row) => normalizeSemesterCode5(row?.maHocKy) === targetSem)
+    : [];
+
+  let gradedCredits = 0;
+  let passedCredits = 0;
+  let exemptCredits = 0;
+  let totalGradePoints4 = 0;
+  let totalWeighted10 = 0;
+  let hasBelow5 = false;
+
+  for (const row of semRows) {
+    if (isExemptRow(row)) {
+      exemptCredits += Number(row.soTinChi);
+      continue;
+    }
+    if (!isGpaEligibleCourse(row)) continue;
+
+    const credits = Number(row.soTinChi);
+    const score = Number(row.diemSo);
+    const letter = String(row.diemChu).trim().toUpperCase();
+    const gpa4 = LETTER_TO_GPA4[letter];
+
+    gradedCredits += credits;
+    totalGradePoints4 += gpa4 * credits;
+    totalWeighted10 += score * credits;
+
+    if (score < 5.0) hasBelow5 = true;
+    if (
+      score >= 4.0 &&
+      isCoursePassed({ ...row, gpa4 }, { isGraduation: Boolean(row.requiresMinC) })
+    ) {
+      passedCredits += credits;
+    }
+  }
+
+  const failedCredits = gradedCredits - passedCredits;
+  const rawGpa4 = gradedCredits > 0 ? totalGradePoints4 / gradedCredits : 0;
+  const rawGpa10 = gradedCredits > 0 ? totalWeighted10 / gradedCredits : 0;
+  const gpa4Round2 = roundTo(rawGpa4, 2);
+
+  return {
+    semesterCode: targetSem,
+    courseCount: semRows.length,
+    gradedCredits,
+    passedCredits,
+    failedCredits,
+    exemptCredits,
+    gpa4Exact: roundTo(rawGpa4, 4),
+    gpa4Round2,
+    gpa10Exact: roundTo(rawGpa10, 4),
+    gpa10Round2: roundTo(rawGpa10, 2),
+    standing: getSemesterStanding(gradedCredits, gpa4Round2),
+    kkhtAcademic: evaluateKkhtAcademic(
+      targetSem,
+      gradedCredits,
+      failedCredits,
+      hasBelow5,
+      gpa4Round2
+    ),
+  };
+}
+
+const MAJOR_INCLUDE_RE = /(co so nganh|chuyen nganh|kien thuc nganh|nganh)/;
+const MAJOR_EXCLUDE_RE = /(dai cuong|ngoai nganh)/;
+
+function buildDedupedCourseMap(dedupedCourses) {
+  const map = new Map();
+  for (const course of Array.isArray(dedupedCourses) ? dedupedCourses : []) {
+    const code = String(course?.maMonHoc || "").trim().toUpperCase();
+    if (!code) continue;
+    map.set(code, course);
+  }
+  return map;
+}
+
+function extractCourseGpaValues(course) {
+  if (!course || typeof course !== "object") return null;
+  const credits = Number(course.soTinChi);
+  if (!Number.isFinite(credits) || credits <= 0) return null;
+
+  const letter = String(course.diemChu || "").trim().toUpperCase();
+  const hasFiniteGpa4 = typeof course.gpa4 === "number" && Number.isFinite(course.gpa4);
+  if (!hasFiniteGpa4 && !(letter in LETTER_TO_GPA4)) return null;
+
+  const rawScore = course.diemSo;
+  const score =
+    rawScore !== null && rawScore !== undefined && rawScore !== ""
+      ? Number(rawScore)
+      : Number.NaN;
+
+  if (!hasFiniteGpa4 && Number.isFinite(score) && !isGpaEligibleCourse(course)) {
+    return null;
+  }
+
+  return {
+    credits,
+    gpa4: hasFiniteGpa4 ? course.gpa4 : LETTER_TO_GPA4[letter],
+    score: Number.isFinite(score) && score >= 0 && score <= 10 ? score : null,
+  };
+}
+
+function summarizeGradedCourses(courses) {
+  let gradedCredits = 0;
+  let totalPoints4 = 0;
+  let totalWeighted10 = 0;
+  let weighted10Credits = 0;
+  let courseCount = 0;
+
+  for (const course of courses) {
+    const vals = extractCourseGpaValues(course);
+    if (!vals) continue;
+    gradedCredits += vals.credits;
+    totalPoints4 += vals.gpa4 * vals.credits;
+    if (vals.score !== null) {
+      totalWeighted10 += vals.score * vals.credits;
+      weighted10Credits += vals.credits;
+    }
+    courseCount += 1;
+  }
+
+  const rawGpa4 = gradedCredits > 0 ? totalPoints4 / gradedCredits : 0;
+  const rawGpa10 = weighted10Credits > 0 ? totalWeighted10 / weighted10Credits : 0;
+
+  return {
+    gradedCredits,
+    totalPoints4: roundTo(totalPoints4, 4),
+    totalWeighted10: roundTo(totalWeighted10, 4),
+    gpa4Exact: roundTo(rawGpa4, 4),
+    gpa4Round2: roundTo(rawGpa4, 2),
+    gpa10Exact: roundTo(rawGpa10, 4),
+    gpa10Round2: roundTo(rawGpa10, 2),
+    courseCount,
+  };
+}
+
+export function calculateBlockGpas(ctdtBlocks, dedupedCourses) {
+  const blocks = Array.isArray(ctdtBlocks) ? ctdtBlocks : [];
+  const courseMap = buildDedupedCourseMap(dedupedCourses);
+  const results = [];
+
+  for (const block of blocks) {
+    if (!block || typeof block !== "object") continue;
+    const seenCodes = new Set();
+    const matchedCourses = [];
+
+    for (const raw of Array.isArray(block.courses) ? block.courses : []) {
+      const code = String(raw?.maMonHoc || "").trim().toUpperCase();
+      if (!code || seenCodes.has(code)) continue;
+      seenCodes.add(code);
+      const entry = courseMap.get(code);
+      if (entry) matchedCourses.push(entry);
+    }
+
+    const summary = summarizeGradedCourses(matchedCourses);
+    const normalizedName = normalizeVi(block.name || "");
+    const isMajorDefault =
+      MAJOR_INCLUDE_RE.test(normalizedName) && !MAJOR_EXCLUDE_RE.test(normalizedName);
+
+    results.push({
+      id: String(block.id),
+      name: block.name,
+      groupType: block.groupType || "",
+      gradedCredits: summary.gradedCredits,
+      earnedCredits: Number(block.earnedCredits) || 0,
+      requiredCredits: Number(block.requiredCredits) || 0,
+      gpa4Exact: summary.gpa4Exact,
+      gpa4Round2: summary.gpa4Round2,
+      gpa10Exact: summary.gpa10Exact,
+      courseCount: summary.courseCount,
+      isMajorDefault,
+    });
+  }
+
+  return results;
+}
+
+export function calculateMajorGpa(ctdtBlocks, dedupedCourses, selectedBlockIds) {
+  const blocks = Array.isArray(ctdtBlocks) ? ctdtBlocks : [];
+  const rawIds =
+    Array.isArray(selectedBlockIds) || selectedBlockIds instanceof Set
+      ? [...selectedBlockIds]
+      : [];
+  const uniqueSelectedIds = [...new Set(rawIds.map((id) => String(id)))];
+  const selectedIdSet = new Set(uniqueSelectedIds);
+  const courseMap = buildDedupedCourseMap(dedupedCourses);
+
+  const seenCodes = new Set();
+  const matchedCourses = [];
+
+  for (const block of blocks) {
+    if (!block || typeof block !== "object") continue;
+    if (!selectedIdSet.has(String(block.id))) continue;
+
+    for (const raw of Array.isArray(block.courses) ? block.courses : []) {
+      const code = String(raw?.maMonHoc || "").trim().toUpperCase();
+      if (!code || seenCodes.has(code)) continue;
+      seenCodes.add(code);
+      const entry = courseMap.get(code);
+      if (entry) matchedCourses.push(entry);
+    }
+  }
+
+  const summary = summarizeGradedCourses(matchedCourses);
+  return {
+    gpa4Exact: summary.gpa4Exact,
+    gpa4Round2: summary.gpa4Round2,
+    gpa10Exact: summary.gpa10Exact,
+    gpa10Round2: summary.gpa10Round2,
+    gradedCredits: summary.gradedCredits,
+    courseCount: summary.courseCount,
+    selectedCount: uniqueSelectedIds.length,
   };
 }

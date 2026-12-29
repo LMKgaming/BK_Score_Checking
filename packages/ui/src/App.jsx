@@ -1,13 +1,15 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MotionConfig } from "motion/react";
-import { calculateExactGpa, predictHonors } from "@bksc/core";
-import "@fontsource/be-vietnam-pro/400.css";
-import "@fontsource/be-vietnam-pro/500.css";
-import "@fontsource/be-vietnam-pro/600.css";
-import "@fontsource/be-vietnam-pro/700.css";
-import "@fontsource/jetbrains-mono/500.css";
-import "@fontsource/jetbrains-mono/600.css";
-import "@fontsource/jetbrains-mono/700.css";
+import {
+  buildGradeSnapshot,
+  calculateExactGpa,
+  createDemoBundle,
+  createDemoEarlyGrades,
+  diffGradeSnapshots,
+  mergeSnapshotPreservingEarly,
+  predictHonors,
+} from "@bksc/core";
+import "./styles/fonts.css";
 import "./styles/tokens.css";
 import { AnimatedPanel } from "./components/MotionPrimitives.jsx";
 import { LoginView } from "./components/LoginView.jsx";
@@ -56,6 +58,7 @@ function applySchemeMeta(stored) {
 
 export function App({ dataSource, variant = "web" }) {
   const [bundle, setBundle] = useState(null);
+  const [isDemoMode, setIsDemoMode] = useState(false);
   const [initializing, setInitializing] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -66,6 +69,66 @@ export function App({ dataSource, variant = "web" }) {
   const [earlyLoading, setEarlyLoading] = useState(false);
   const [earlyError, setEarlyError] = useState("");
   const [mergeEarlyEnabled, setMergeEarlyEnabled] = useState(false);
+  const [projectedSemesters, setProjectedSemesters] = useState([]);
+  const [updatedCourseKeys, setUpdatedCourseKeys] = useState([]);
+  const updatedCourseKeysRef = useRef([]);
+  const isDemoModeRef = useRef(false);
+  const sessionEpochRef = useRef(0);
+  const ackEpochRef = useRef(0);
+
+  const applyUpdatedKeys = useCallback((nextKeys) => {
+    updatedCourseKeysRef.current = nextKeys;
+    setUpdatedCourseKeys(nextKeys);
+  }, []);
+
+  const checkAndSaveGradeSnapshot = useCallback(
+    async (targetBundle, nextEarlyGrades = [], options = {}) => {
+      const inDemo = options.demo ?? isDemoModeRef.current;
+      if (inDemo) return;
+      const mssv = targetBundle?.profile?.mssv;
+      if (!mssv || !dataSource?.getGradeSnapshot) return;
+
+      const runSession = options.sessionEpoch ?? sessionEpochRef.current;
+      const runAck = options.ackEpoch ?? ackEpochRef.current;
+      const isStaleSession = () =>
+        sessionEpochRef.current !== runSession || (!inDemo && isDemoModeRef.current);
+
+      try {
+        const nextSnap = buildGradeSnapshot(targetBundle.transcriptCourses, nextEarlyGrades);
+        const prevSnap = await dataSource.getGradeSnapshot(mssv);
+        if (isStaleSession()) return;
+
+        const diff = diffGradeSnapshots(prevSnap, nextSnap);
+        const snapToSave =
+          Array.isArray(nextEarlyGrades) && nextEarlyGrades.length === 0
+            ? mergeSnapshotPreservingEarly(prevSnap, nextSnap)
+            : nextSnap;
+        await dataSource.saveGradeSnapshot?.(mssv, snapToSave);
+        if (isStaleSession()) return;
+
+        if (diff.totalNewCount > 0 && ackEpochRef.current === runAck) {
+          const merged = [...new Set([...updatedCourseKeysRef.current, ...diff.allNewKeys])];
+          applyUpdatedKeys(merged);
+          Promise.resolve(dataSource.setBadgeCount?.(merged.length)).catch(() => {});
+        }
+      } catch {
+        // Snapshot errors must never break data loading
+      }
+    },
+    [dataSource, applyUpdatedKeys]
+  );
+
+  const handleAcknowledgeUpdates = useCallback(() => {
+    ackEpochRef.current += 1;
+    applyUpdatedKeys([]);
+    Promise.resolve(dataSource?.clearBadge?.()).catch(() => {});
+  }, [applyUpdatedKeys, dataSource]);
+
+  const handleProjectedTrendChange = useCallback((nextPoints) => {
+    const safeNext = Array.isArray(nextPoints) ? nextPoints : [];
+    const nextKey = JSON.stringify(safeNext);
+    setProjectedSemesters((prev) => (JSON.stringify(prev) === nextKey ? prev : safeNext));
+  }, []);
 
   const [storedScheme, setStoredScheme] = useState(() => readStoredScheme());
   const [systemScheme, setSystemScheme] = useState(() => getSystemScheme());
@@ -110,12 +173,23 @@ export function App({ dataSource, variant = "web" }) {
 
   useEffect(() => {
     let active = true;
+    const runSession = sessionEpochRef.current;
+    const runAck = ackEpochRef.current;
     (async () => {
       try {
         const data = await dataSource.loadInitialData();
-        if (active && data) setBundle(data);
+        if (!active || sessionEpochRef.current !== runSession || isDemoModeRef.current) return;
+        if (data) {
+          setBundle(data);
+          await checkAndSaveGradeSnapshot(data, [], {
+            sessionEpoch: runSession,
+            ackEpoch: runAck,
+          });
+        }
       } catch (err) {
-        if (active) setError(err?.message || "Không thể tải dữ liệu từ MyBK.");
+        if (active && sessionEpochRef.current === runSession && !isDemoModeRef.current) {
+          setError(err?.message || "Không thể tải dữ liệu từ MyBK.");
+        }
       } finally {
         if (active) setInitializing(false);
       }
@@ -123,63 +197,157 @@ export function App({ dataSource, variant = "web" }) {
     return () => {
       active = false;
     };
-  }, [dataSource]);
+  }, [dataSource, checkAndSaveGradeSnapshot]);
 
   const handleAuthAction = async (actionFn) => {
+    const runSession = ++sessionEpochRef.current;
+    const runAck = ++ackEpochRef.current;
     setLoading(true);
     setError("");
     try {
       const data = await actionFn();
+      if (sessionEpochRef.current !== runSession) return;
       if (data) {
+        isDemoModeRef.current = false;
+        setIsDemoMode(false);
+        applyUpdatedKeys([]);
         setBundle(data);
+        await checkAndSaveGradeSnapshot(data, [], {
+          demo: false,
+          sessionEpoch: runSession,
+          ackEpoch: runAck,
+        });
       } else {
         setError("Chưa tìm thấy phiên MyBK đang đăng nhập. Hãy mở MyBK trước rồi thử lại.");
       }
     } catch (err) {
-      setError(err?.message || "Không thể đăng nhập MyBK.");
+      if (sessionEpochRef.current === runSession) {
+        setError(err?.message || "Không thể đăng nhập MyBK.");
+      }
     } finally {
-      setLoading(false);
+      if (sessionEpochRef.current === runSession) {
+        setLoading(false);
+      }
     }
   };
 
-  const handleRefresh = async () => {
-    setLoading(true);
+  const handleStartDemo = () => {
+    sessionEpochRef.current += 1;
+    ackEpochRef.current += 1;
+    isDemoModeRef.current = true;
+    setIsDemoMode(true);
+    setLoading(false);
     setError("");
-    try {
-      const data = await dataSource.refresh();
-      if (data) setBundle(data);
-    } catch (err) {
-      setError(err?.message || "Không thể làm mới dữ liệu.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleLogout = async () => {
-    await dataSource.logout?.();
-    setBundle(null);
     setEarlyGrades([]);
     setLoadedEarlySemester(null);
     setEarlyError("");
     setMergeEarlyEnabled(false);
+    setProjectedSemesters([]);
+    applyUpdatedKeys([]);
     setActiveTab("overview");
+    setBundle(createDemoBundle());
+  };
+
+  const handleRefresh = async () => {
+    if (isDemoModeRef.current) {
+      setError("");
+      setBundle(createDemoBundle());
+      return;
+    }
+    const runSession = sessionEpochRef.current;
+    const runAck = ackEpochRef.current;
+    setLoading(true);
+    setError("");
+    try {
+      const data = await dataSource.refresh();
+      if (sessionEpochRef.current !== runSession || isDemoModeRef.current) return;
+      if (data) {
+        setBundle(data);
+        await checkAndSaveGradeSnapshot(data, earlyGrades, {
+          sessionEpoch: runSession,
+          ackEpoch: runAck,
+        });
+      }
+    } catch (err) {
+      if (sessionEpochRef.current === runSession && !isDemoModeRef.current) {
+        setError(err?.message || "Không thể làm mới dữ liệu.");
+      }
+    } finally {
+      if (sessionEpochRef.current === runSession) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleLogout = async () => {
+    const wasDemo = isDemoModeRef.current;
+    sessionEpochRef.current += 1;
+    ackEpochRef.current += 1;
+    isDemoModeRef.current = false;
+    setIsDemoMode(false);
+    setLoading(false);
+    setBundle(null);
+    setError("");
+    setEarlyGrades([]);
+    setLoadedEarlySemester(null);
+    setEarlyError("");
+    setMergeEarlyEnabled(false);
+    setProjectedSemesters([]);
+    applyUpdatedKeys([]);
+    setActiveTab("overview");
+    if (!wasDemo) {
+      await Promise.resolve(dataSource.logout?.()).catch(() => {});
+      await Promise.resolve(dataSource.clearBadge?.()).catch(() => {});
+    }
   };
 
   const handleFetchEarly = async (semester) => {
+    if (isDemoModeRef.current) {
+      setEarlyError("");
+      setEarlyGrades(createDemoEarlyGrades());
+      setLoadedEarlySemester(semester);
+      return true;
+    }
+    const runSession = sessionEpochRef.current;
+    const runAck = ackEpochRef.current;
+    const targetBundle = bundle;
     setEarlyLoading(true);
     setEarlyError("");
     try {
       const list = await dataSource.fetchEarlyGrades(semester);
-      setEarlyGrades(Array.isArray(list) ? list : []);
+      if (sessionEpochRef.current !== runSession || isDemoModeRef.current) return false;
+      const nextEarly = Array.isArray(list) ? list : [];
+      setEarlyGrades(nextEarly);
       setLoadedEarlySemester(semester);
+      if (targetBundle) {
+        await checkAndSaveGradeSnapshot(targetBundle, nextEarly, {
+          sessionEpoch: runSession,
+          ackEpoch: runAck,
+        });
+      }
       return true;
     } catch (err) {
-      setEarlyError(err?.message || "Không thể tải điểm sớm.");
+      if (sessionEpochRef.current === runSession && !isDemoModeRef.current) {
+        setEarlyError(err?.message || "Không thể tải điểm sớm.");
+      }
       return false;
     } finally {
-      setEarlyLoading(false);
+      if (sessionEpochRef.current === runSession) {
+        setEarlyLoading(false);
+      }
     }
   };
+
+  const handleFetchSemesterDetails = useCallback(
+    async (sem3) => {
+      if (isDemoModeRef.current) {
+        return createDemoEarlyGrades(sem3);
+      }
+      const list = await dataSource?.fetchEarlyGrades?.(sem3);
+      return Array.isArray(list) ? list : [];
+    },
+    [dataSource]
+  );
 
   const effectiveSummary = useMemo(() => {
     if (!bundle) return null;
@@ -214,6 +382,7 @@ export function App({ dataSource, variant = "web" }) {
         <LoginView
           dataSource={dataSource}
           onAuthenticated={handleAuthAction}
+          onStartDemo={handleStartDemo}
           loading={loading}
           error={error}
           effectiveScheme={effectiveScheme}
@@ -287,6 +456,28 @@ export function App({ dataSource, variant = "web" }) {
       </header>
 
       <main className="bk-main">
+        {isDemoMode && (
+          <div className="notice notice-info row-between" role="status">
+            <span>Đang xem chế độ dữ liệu mẫu · Không kết nối MyBK</span>
+            <button type="button" className="btn btn-sm" onClick={handleLogout}>
+              Thoát chế độ mẫu
+            </button>
+          </div>
+        )}
+
+        {updatedCourseKeys.length > 0 && (
+          <div className="notice notice-info row-between" role="status">
+            <span>Có {updatedCourseKeys.length} môn vừa cập nhật điểm mới</span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handleAcknowledgeUpdates}
+            >
+              Đã xem
+            </button>
+          </div>
+        )}
+
         {error && (
           <div className="notice notice-danger" role="alert">
             {error}
@@ -300,6 +491,10 @@ export function App({ dataSource, variant = "web" }) {
             predictions={effectivePredictions}
             mergeEarlyEnabled={mergeEarlyEnabled}
             scholarshipSemesters={bundle.scholarshipSemesters}
+            projectedSemesters={projectedSemesters}
+            ctdtBlocks={bundle.ctdtBlocks}
+            transcriptCourses={bundle.transcriptCourses}
+            socialWork={bundle.socialWork ?? null}
           />
         </AnimatedPanel>
 
@@ -310,13 +505,21 @@ export function App({ dataSource, variant = "web" }) {
             profile={bundle.profile}
             baseSummary={effectiveSummary}
             ctdtBlocks={bundle.ctdtBlocks}
+            currentSemesterCode={bundle.currentSemesterCode}
+            transcriptCourses={bundle.transcriptCourses}
+            earlyGrades={earlyGrades}
+            mergeEarlyEnabled={mergeEarlyEnabled}
+            onProjectedTrendChange={handleProjectedTrendChange}
           />
         </AnimatedPanel>
 
         <AnimatedPanel active={activeTab === "transcript"} id="panel-transcript" labelledBy="tab-transcript">
           <TranscriptTab
             key={bundle.profile?.mssv || "student"}
+            profile={bundle.profile}
+            summary={effectiveSummary}
             transcriptCourses={bundle.transcriptCourses}
+            dedupedCourses={effectiveSummary?.dedupedCourses}
             scholarshipSemesters={bundle.scholarshipSemesters}
             ctdtBlocks={bundle.ctdtBlocks}
             outsideCtdt={bundle.outsideCtdt}
@@ -328,6 +531,8 @@ export function App({ dataSource, variant = "web" }) {
             mergeEarlyEnabled={mergeEarlyEnabled}
             onToggleMergeEarly={setMergeEarlyEnabled}
             onFetchEarly={handleFetchEarly}
+            onFetchSemesterDetails={handleFetchSemesterDetails}
+            updatedCourseKeys={updatedCourseKeys}
           />
         </AnimatedPanel>
       </main>

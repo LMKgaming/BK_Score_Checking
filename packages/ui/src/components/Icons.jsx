@@ -1,16 +1,25 @@
 import React from "react";
 import {
+  AlertTriangle,
+  Award,
+  Calendar,
+  Check,
   ChevronDown,
+  Copy,
   Download,
+  Edit3,
   Eye,
   EyeOff,
   LogOut,
   Maximize2,
   Moon,
   Plus,
+  PlusCircle,
+  Printer,
   RefreshCw,
   RotateCcw,
   Save,
+  Sparkles,
   Sun,
   Trash2,
   Upload,
@@ -37,12 +46,21 @@ export const IconLogout = createLucideIcon(LogOut);
 export const IconEye = createLucideIcon(Eye);
 export const IconEyeOff = createLucideIcon(EyeOff);
 export const IconPlus = createLucideIcon(Plus);
+export const IconPlusCircle = createLucideIcon(PlusCircle);
 export const IconTrash = createLucideIcon(Trash2);
 export const IconSave = createLucideIcon(Save);
 export const IconDownload = createLucideIcon(Download);
+export const IconPrinter = createLucideIcon(Printer);
 export const IconUpload = createLucideIcon(Upload);
 export const IconRotateCcw = createLucideIcon(RotateCcw);
 export const IconChevronDown = createLucideIcon(ChevronDown);
+export const IconCopy = createLucideIcon(Copy);
+export const IconEdit = createLucideIcon(Edit3);
+export const IconSparkles = createLucideIcon(Sparkles);
+export const IconCalendar = createLucideIcon(Calendar);
+export const IconAlertTriangle = createLucideIcon(AlertTriangle);
+export const IconCheck = createLucideIcon(Check);
+export const IconAward = createLucideIcon(Award);
 
 export function IconBkMark({ size = 32 }) {
   return (

@@ -12,6 +12,7 @@ export const ENDPOINTS = {
   scholarshipSemesters: `${MYBK_API_BASE}/api/share/ket-qua-hoc-tap/danh-sach-diem-hoc-ky-mon-hoc/v2?tuychon=BANGDIEM_HOCBONG_HOCKY`,
   transcriptMeta: `${MYBK_API_BASE}/api/share/ket-qua-hoc-tap/thong-tin-mo-ta-bang-diem/v2?tuychon=VIEWONLINE`,
   earlyGradeDetail: `${MYBK_API_BASE}/api/v1/student/subject-grade/detail`,
+  socialWorkDays: `${MYBK_API_BASE}/api/v1/student-activities/social-workdays/by-student-code`,
 };
 
 export const LETTER_TO_GPA4 = Object.freeze({

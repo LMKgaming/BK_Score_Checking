@@ -40,5 +40,26 @@ export function createExtensionDataSource() {
     async logout() {
       await chrome.runtime.sendMessage({ type: "CLEAR_SESSION" });
     },
+
+    async getGradeSnapshot(mssv) {
+      const res = await chrome.runtime.sendMessage({ type: "GET_GRADE_SNAPSHOT", mssv });
+      return res?.snapshot || null;
+    },
+
+    async saveGradeSnapshot(mssv, snapshot) {
+      await chrome.runtime.sendMessage({
+        type: "SAVE_GRADE_SNAPSHOT",
+        mssv,
+        snapshot,
+      });
+    },
+
+    async setBadgeCount(count) {
+      await chrome.runtime.sendMessage({ type: "SET_BADGE_COUNT", count });
+    },
+
+    async clearBadge() {
+      await chrome.runtime.sendMessage({ type: "CLEAR_BADGE" });
+    },
   };
 }
