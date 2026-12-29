@@ -7,6 +7,7 @@ export * from "./casAuth.js";
 export * from "./mybkClient.js";
 export * from "./tuitionRules.js";
 export * from "./roadmapSimulator.js";
+export * from "./roadmapReconciler.js";
 export * from "./graduationChecklist.js";
 export * from "./demoData.js";
 export * from "./gradeDiff.js";
