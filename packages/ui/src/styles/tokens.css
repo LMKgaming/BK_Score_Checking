@@ -49,8 +49,8 @@
   --warn-bg-dark: #2c200b;
   --danger-bg-light: #fef2f2;
   --danger-bg-dark: #31141a;
-  --scrollbar-thumb-light: #94a3b8;
-  --scrollbar-thumb-dark: #475569;
+  --scrollbar-thumb-light: #64748b;
+  --scrollbar-thumb-dark: #526582;
   --shadow-bento-light: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 26px -12px rgb(15 23 42 / 0.09);
   --shadow-bento-dark: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 12px 28px -12px rgb(0 0 0 / 0.55);
   --shadow-hero-light: 0 14px 36px -14px rgb(29 78 216 / 0.42);
@@ -198,24 +198,45 @@ html {
 }
 
 @supports not (scrollbar-color: auto) {
-  html {
+  html,
+  .table-wrapper,
+  .major-gpa-chips,
+  .ctdt-block-list,
+  .chart-box,
+  .scenario-compare-wrap,
+  .milestone-ref-table-wrap {
     scrollbar-width: auto;
   }
 
   html::-webkit-scrollbar,
-  .table-wrapper::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+  .table-wrapper::-webkit-scrollbar,
+  .major-gpa-chips::-webkit-scrollbar,
+  .ctdt-block-list::-webkit-scrollbar,
+  .chart-box::-webkit-scrollbar,
+  .scenario-compare-wrap::-webkit-scrollbar,
+  .milestone-ref-table-wrap::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
   }
 
   html::-webkit-scrollbar-thumb,
-  .table-wrapper::-webkit-scrollbar-thumb {
+  .table-wrapper::-webkit-scrollbar-thumb,
+  .major-gpa-chips::-webkit-scrollbar-thumb,
+  .ctdt-block-list::-webkit-scrollbar-thumb,
+  .chart-box::-webkit-scrollbar-thumb,
+  .scenario-compare-wrap::-webkit-scrollbar-thumb,
+  .milestone-ref-table-wrap::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
     border-radius: 999px;
   }
 
   html::-webkit-scrollbar-track,
-  .table-wrapper::-webkit-scrollbar-track {
+  .table-wrapper::-webkit-scrollbar-track,
+  .major-gpa-chips::-webkit-scrollbar-track,
+  .ctdt-block-list::-webkit-scrollbar-track,
+  .chart-box::-webkit-scrollbar-track,
+  .scenario-compare-wrap::-webkit-scrollbar-track,
+  .milestone-ref-table-wrap::-webkit-scrollbar-track {
     background: var(--scrollbar-track);
   }
 }
@@ -1999,7 +2020,9 @@ h3 {
   overflow-x: auto;
   gap: 0.32rem;
   scrollbar-width: thin;
-  padding-block-end: 2px;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  padding-block: 2px 6px;
+  scroll-padding-inline: 1.75rem;
 }
 
 .major-gpa-chips .chip-btn {
@@ -2013,6 +2036,52 @@ h3 {
 .major-gpa-chips .chip-btn .mono {
   font-size: 0.72rem;
   opacity: 0.85;
+}
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@supports (animation-timeline: scroll()) {
+  .major-gpa-chips {
+    --fade-size: 1.75rem;
+    --fade-dir: right;
+    --fade-start-pos: 0;
+    --fade-end-pos: 100%;
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
+      linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
+    animation: bk-reveal-fade-start linear both, bk-hide-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
+
+  .major-gpa-chips:dir(rtl) {
+    --fade-dir: left;
+    --fade-start-pos: 100%;
+    --fade-end-pos: 0;
+  }
+}
+
+@keyframes bk-reveal-fade-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+
+@keyframes bk-hide-fade-end {
+  from {
+    --fade-end: var(--fade-size);
+  }
 }
 
 /* Curriculum Progress Master-Detail Layout */
@@ -2030,7 +2099,7 @@ h3 {
   scroll-snap-type: x proximity;
   padding-block-end: 0.3rem;
   scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 .ctdt-block-btn {
@@ -2181,7 +2250,7 @@ h3 {
     padding: 2px 0.4rem 2px 2px;
     gap: 0.55rem;
     scrollbar-width: thin;
-    scrollbar-color: var(--scrollbar-thumb) transparent;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
 
   .ctdt-block-btn {
@@ -2200,26 +2269,7 @@ h3 {
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    scrollbar-color: var(--scrollbar-thumb) transparent;
-  }
-
-  @supports not (scrollbar-color: auto) {
-    .ctdt-block-list::-webkit-scrollbar,
-    .ctdt-detail-panel .table-wrapper::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-
-    .ctdt-block-list::-webkit-scrollbar-thumb,
-    .ctdt-detail-panel .table-wrapper::-webkit-scrollbar-thumb {
-      background: var(--scrollbar-thumb);
-      border-radius: 999px;
-    }
-
-    .ctdt-block-list::-webkit-scrollbar-track,
-    .ctdt-detail-panel .table-wrapper::-webkit-scrollbar-track {
-      background: transparent;
-    }
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
 }
 
@@ -2665,7 +2715,7 @@ h3 {
     min-inline-size: anchor-size(width);
     max-block-size: 320px;
     scrollbar-width: thin;
-    scrollbar-color: var(--scrollbar-thumb) transparent;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
     color-scheme: inherit;
     box-shadow:
       0 18px 40px -12px rgb(15 23 42 / 0.28),
@@ -2772,6 +2822,8 @@ h3 {
   position: relative;
   inline-size: 100%;
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 .chart-box svg {
@@ -2985,6 +3037,8 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 .scenario-compare-head {
