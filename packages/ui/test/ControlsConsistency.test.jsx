@@ -234,4 +234,80 @@ describe("UI Controls Consistency", () => {
     fireEvent.click(auditChecks[0]);
     expect(auditChecks[0]).toBeChecked();
   });
+
+  it("unifies horizontal scrollbar tokens, fallbacks, and .major-gpa-chips edge fades in tokens.css", () => {
+    const tokensCssPath = import.meta.url.startsWith("file:")
+      ? resolve(dirname(fileURLToPath(import.meta.url)), "../src/styles/tokens.css")
+      : [
+          resolve(process.cwd(), "packages/ui/src/styles/tokens.css"),
+          resolve(process.cwd(), "src/styles/tokens.css"),
+        ].find((p) => existsSync(p));
+    if (!tokensCssPath) throw new Error("tokens.css not found");
+    const tokensCss = readFileSync(tokensCssPath, "utf8");
+
+    expect(tokensCss).toContain("--scrollbar-thumb-light: #64748b;");
+    expect(tokensCss).toContain("--scrollbar-thumb-dark: #5e7391;");
+    expect(tokensCss).toContain("--scrollbar-track: transparent;");
+
+    for (const selector of [
+      ".major-gpa-chips",
+      ".chart-box",
+      ".scenario-compare-wrap",
+      ".ctdt-block-list",
+      ".milestone-ref-table-wrap",
+    ]) {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const blockMatch = tokensCss.match(new RegExp(`^${escaped}\\s*\\{([^}]*)\\}`, "m"));
+      expect(blockMatch, `Missing CSS rule block for ${selector}`).not.toBeNull();
+      expect(blockMatch[1]).toContain("scrollbar-width: thin;");
+      expect(blockMatch[1]).toContain("scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);");
+    }
+
+    const chipsBlock = tokensCss.match(/^\.major-gpa-chips\s*\{([^}]*)\}/m);
+    expect(chipsBlock?.[1]).toContain("padding-block: 4px 6px;");
+
+    const supportsBlocks = [
+      ...tokensCss.matchAll(
+        /@supports not \(scrollbar-color:\s*auto\)\s*\{([\s\S]*?\n)\}/g
+      ),
+    ];
+    expect(supportsBlocks).toHaveLength(1);
+    const supportsIndex = supportsBlocks[0].index ?? -1;
+    for (const selector of [
+      ".major-gpa-chips",
+      ".ctdt-block-list",
+      ".chart-box",
+      ".scenario-compare-wrap",
+      ".milestone-ref-table-wrap",
+    ]) {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const ruleMatch = tokensCss.match(new RegExp(`^${escaped}\\s*\\{`, "m"));
+      expect(ruleMatch?.index ?? -1).toBeGreaterThan(-1);
+      expect(supportsIndex).toBeGreaterThan(ruleMatch.index);
+    }
+
+    const fallbackBody = supportsBlocks[0][1];
+    expect(fallbackBody).toContain("scrollbar-width: auto;");
+    for (const selector of [
+      "html",
+      ".table-wrapper",
+      ".ctdt-detail-panel .table-wrapper",
+      ".major-gpa-chips",
+      ".ctdt-block-list",
+      ".sim-course-list",
+      ".chart-box",
+      ".scenario-compare-wrap",
+      ".milestone-ref-table-wrap",
+    ]) {
+      expect(fallbackBody).toContain(`${selector}::-webkit-scrollbar`);
+      expect(fallbackBody).toContain(`${selector}::-webkit-scrollbar-thumb`);
+      expect(fallbackBody).toContain(`${selector}::-webkit-scrollbar-track`);
+    }
+
+    expect(tokensCss).toContain("@property --fade-start");
+    expect(tokensCss).toContain("@property --fade-end");
+    expect(tokensCss).toContain("@supports (animation-timeline: scroll())");
+    expect(tokensCss).toContain("animation-timeline: scroll(self inline);");
+    expect(tokensCss).toContain("scroll-padding-inline: 1.75rem;");
+  });
 });
