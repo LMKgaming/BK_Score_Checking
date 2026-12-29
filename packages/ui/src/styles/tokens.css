@@ -3511,6 +3511,138 @@ h3 {
   .major-gpa-head {
     align-items: flex-start;
   }
+
+  .reconcile-sem-head,
+  .reconcile-course-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .reconcile-course-grades {
+    inline-size: 100%;
+  }
+
+  .reconcile-suggestion-actions {
+    inline-size: 100%;
+  }
+
+  .reconcile-suggestion-actions .btn {
+    max-inline-size: 100%;
+  }
+}
+
+/* Roadmap Reconciliation Card */
+.reconcile-card {
+  border-inline-start: 4px solid var(--accent);
+}
+
+.reconcile-head {
+  gap: 0.45rem;
+}
+
+.reconcile-target-summary {
+  align-items: center;
+}
+
+.reconcile-sem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-alt) 42%, var(--surface));
+}
+
+.reconcile-sem-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+}
+
+.reconcile-sem-gpa {
+  font-size: 0.79rem;
+  color: var(--text);
+}
+
+.reconcile-course-list {
+  display: flex;
+  flex-direction: column;
+  border-block-start: 1px solid var(--border);
+}
+
+.reconcile-course-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  padding: 0.48rem 0;
+  border-block-end: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+
+.reconcile-course-row:last-child {
+  border-block-end: 0;
+}
+
+.reconcile-course-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.45rem;
+  flex: 1 1 200px;
+  min-inline-size: 0;
+}
+
+.reconcile-course-grades {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.reconcile-suggestions {
+  padding-block-start: 0.35rem;
+  border-block-start: 1px solid var(--border-strong);
+}
+
+.reconcile-suggestion-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-alt) 35%, var(--surface));
+}
+
+.reconcile-suggestion-card.is-primary {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--info-bg) 42%, var(--surface));
+}
+
+.reconcile-sug-desc {
+  margin: 0;
+  font-size: 0.81rem;
+  line-height: 1.4;
+}
+
+.reconcile-sug-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+  font-size: 0.79rem;
+}
+
+.reconcile-suggestion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding-block-start: 0.15rem;
 }
 
 /* Graduation Milestones & Unlock Gates Card */
@@ -3801,6 +3933,9 @@ h3 {
   .sem-summary-bar,
   .major-gpa-bar,
   .sim-bar,
+  .reconcile-card,
+  .reconcile-sem,
+  .reconcile-suggestion-card,
   .course-comp-drawer,
   .course-comp-item {
     background: #ffffff !important;
@@ -3848,7 +3983,10 @@ h3 {
   .panel,
   .bento-card,
   tr,
-  .sem-card {
+  .sem-card,
+  .reconcile-card,
+  .reconcile-sem,
+  .reconcile-suggestion-card {
     break-inside: avoid;
     page-break-inside: avoid;
   }
