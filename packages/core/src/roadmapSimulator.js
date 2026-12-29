@@ -560,7 +560,14 @@ export function evaluateRoadmapScenario({
 
   let retakeCredits = Number(baseSummary?.retakeCredits) || 0;
   let improvementCredits = Number(baseSummary?.improvementCredits) || 0;
-  const completedMainSems = countCompletedMainSemesters(transcriptCourses);
+  const completedMainSemCodes = new Set();
+  for (const row of Array.isArray(transcriptCourses) ? transcriptCourses : []) {
+    const parts = parseSemesterParts(row?.maHocKy);
+    if (parts && (parts.term === 1 || parts.term === 2)) {
+      completedMainSemCodes.add(parts.sem5);
+    }
+  }
+  const completedMainSems = completedMainSemCodes.size;
 
   function computeStats() {
     let gradedCredits = syntheticGradedCredits;
@@ -614,12 +621,14 @@ export function evaluateRoadmapScenario({
     const parts = parseSemesterParts(s.semCode);
     const allItems = [...s.courses, ...s.retakes];
     const hasItems = allItems.length > 0;
+    const isAlreadyCompleted =
+      !s.isSummer && hasItems && completedMainSemCodes.has(s.semCode);
 
     if (hasItems) {
       endSemesterCode = s.semCode;
       if (s.isSummer) hasSummerTerm = true;
     }
-    if (!s.isSummer && hasItems) {
+    if (!s.isSummer && hasItems && !isAlreadyCompleted) {
       mainSemCountSoFar += 1;
     }
 
@@ -627,6 +636,14 @@ export function evaluateRoadmapScenario({
     const isOverdue = hasItems && mainSemIndex > plannedSemesters;
     const exceedsMaxDuration = !s.isSummer && hasItems && mainSemIndex > maxSemesters;
     const warnings = [];
+    if (isAlreadyCompleted) {
+      warnings.push({
+        code: "already_completed_semester",
+        severity: "warn",
+        message:
+          "Học kỳ này đã có điểm thật trên MyBK — hãy đối soát lộ trình để tránh tính trùng học phí và điểm.",
+      });
+    }
 
     const prevStats = computeStats();
     const prevGpa4Round2 = roundTo(prevStats.gpa4Exact, 2);
