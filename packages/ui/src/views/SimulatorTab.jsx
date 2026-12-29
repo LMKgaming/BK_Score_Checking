@@ -356,24 +356,66 @@ export function SimulatorTab({
 
   const handleApplyReconciledSemesters = (nextSemesters, sug) => {
     if (!Array.isArray(nextSemesters)) return;
-    updateActiveScenario((sc) => ({
-      ...sc,
-      mode: nextSemesters.length > 0 ? "roadmap" : "flat",
-      semesters: nextSemesters,
-    }));
+    const nextState = {
+      ...scenariosState,
+      scenarios: scenariosState.scenarios.map((sc) =>
+        sc.id === scenariosState.activeId
+          ? {
+              ...sc,
+              mode: nextSemesters.length > 0 ? "roadmap" : "flat",
+              semesters: nextSemesters,
+            }
+          : sc
+      ),
+    };
+    setScenariosState(nextState);
+    let savedOk = false;
+    try {
+      saveScenariosState(studentId, nextState);
+      savedOk = true;
+    } catch {}
+    const label = sug?.title || "Cập nhật lộ trình";
     setStatusMsg(
-      `Đã áp dụng phương án "${sug?.title || "Cập nhật lộ trình"}" cho kịch bản "${activeScenario.name}" (${nextSemesters.length} học kỳ còn lại). Bấm "Lưu tạm" để lưu vào trình duyệt.`
+      savedOk
+        ? `Đã áp dụng và tự động lưu phương án "${label}" cho kịch bản "${activeScenario.name}" (${nextSemesters.length} học kỳ còn lại).`
+        : `Đã áp dụng phương án "${label}" cho kịch bản "${activeScenario.name}" (${nextSemesters.length} học kỳ còn lại), nhưng không thể lưu trên trình duyệt này.`
     );
   };
 
   const handleApplyReconciledOptimization = (sug) => {
     const selected = Array.isArray(sug?.selectedCourses) ? sug.selectedCourses : [];
     if (selected.length === 0) return;
-    handleApplyRetakes(
-      selected.map((c) => ({
-        maMonHoc: c.maMonHoc,
-        targetLetter: c.targetLetter || "A",
-      }))
+    const map = new Map(
+      (activeScenario.retakeOverrides || []).map((r) => [r.maMonHoc, r.targetLetter])
+    );
+    for (const c of selected) {
+      map.set(c.maMonHoc, c.targetLetter || "A");
+    }
+    const nextOverrides = [...map.entries()].map(([maMonHoc, targetLetter]) => ({
+      maMonHoc,
+      targetLetter,
+    }));
+    const nextState = {
+      ...scenariosState,
+      scenarios: scenariosState.scenarios.map((sc) =>
+        sc.id === scenariosState.activeId
+          ? { ...sc, retakeOverrides: nextOverrides }
+          : sc
+      ),
+    };
+    setScenariosState(nextState);
+    let savedOk = false;
+    try {
+      saveScenariosState(studentId, nextState);
+      savedOk = true;
+    } catch {}
+    const baseMsg = savedOk
+      ? `Đã áp dụng và tự động lưu ${selected.length} môn cải thiện vào Danh sách môn của kịch bản "${activeScenario.name}".`
+      : `Đã áp dụng ${selected.length} môn cải thiện vào Danh sách môn của kịch bản "${activeScenario.name}", nhưng không thể lưu trên trình duyệt này.`;
+    setStatusMsg(
+      activeIsRoadmap
+        ? `${baseMsg} Lộ trình học kỳ đang bật nên GPA lộ trình sẽ không tự thay đổi trừ khi bạn thêm các môn này vào một học kỳ.`
+        : baseMsg
     );
   };
 

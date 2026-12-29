@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  buildPlannedBaseSummary,
   calculateExactGpa,
   evaluateRoadmapScenario,
   reconcileRoadmapWithTranscript,
@@ -337,5 +338,72 @@ describe("reconcileRoadmapWithTranscript", () => {
     expect(evaluated.totalMainSemestersProjected).toBe(4);
     expect(evaluated.semesters[0].warnings.some((w) => w.code === "already_completed_semester")).toBe(true);
     expect(evaluated.semesters[1].warnings.some((w) => w.code === "already_completed_semester")).toBe(false);
+  });
+
+  it("buildPlannedBaseSummary does not clear isRetake or retakeCredits when a failed graduation course (EE4337) is planned at D+", () => {
+    const ctdtBlocks = [
+      {
+        id: "grad",
+        name: "Tốt nghiệp",
+        isRequired: true,
+        requiredCredits: 6,
+        courses: [{ maMonHoc: "EE4337", tenMonHoc: "Đồ án tốt nghiệp", soTinChi: 6 }],
+      },
+    ];
+    const transcriptCourses = [
+      { maHocKy: "20251", maMonHoc: "EE3001", tenMonHoc: "Môn nền", soTinChi: 14, diemSo: 8.2, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "EE4337", tenMonHoc: "Đồ án tốt nghiệp", soTinChi: 6, diemSo: 2.5, diemChu: "F", diemDat: "0" },
+    ];
+    const baseSummary = calculateExactGpa(transcriptCourses, { sotctl: "14/120" }, { ctdtBlocks });
+    expect(baseSummary.retakeCredits).toBe(6);
+    expect(baseSummary.dedupedCourses.find((c) => c.maMonHoc === "EE4337")?.isRetake).toBe(true);
+
+    const plannedDPlusSemesters = [
+      {
+        semCode: "20252",
+        courses: [{ code: "EE4337", name: "Đồ án tốt nghiệp", credits: 6, letter: "D+", isGraduation: true }],
+        retakes: [],
+      },
+    ];
+    const reconciled = reconcileRoadmapWithTranscript({
+      semesters: plannedDPlusSemesters,
+      transcriptCourses,
+      baseSummary,
+      profile: { mssv: "2210001" },
+      ctdtBlocks,
+    });
+    expect(reconciled.reconciledSemesters[0].items[0].isGraduation).toBe(true);
+    expect(reconciled.reconciledSemesters[0].items[0].plannedLetter).toBe("D+");
+    expect(reconciled.reconciledSemesters[0].items[0].actualPassed).toBe(false);
+
+    const plannedBaseDPlus = buildPlannedBaseSummary(
+      baseSummary,
+      reconciled.reconciledSemesters,
+      plannedDPlusSemesters
+    );
+    expect(plannedBaseDPlus.retakeCredits).toBe(6);
+    expect(plannedBaseDPlus.dedupedCourses.find((c) => c.maMonHoc === "EE4337")?.isRetake).toBe(true);
+
+    // Contrast: when planned at passing grade C, clearFailRetake clears isRetake and retakeCredits
+    const reconciledC = reconcileRoadmapWithTranscript({
+      semesters: [
+        {
+          semCode: "20252",
+          courses: [{ code: "EE4337", name: "Đồ án tốt nghiệp", credits: 6, letter: "C", isGraduation: true }],
+          retakes: [],
+        },
+      ],
+      transcriptCourses,
+      baseSummary,
+      profile: { mssv: "2210001" },
+      ctdtBlocks,
+    });
+    const plannedBaseC = buildPlannedBaseSummary(
+      baseSummary,
+      reconciledC.reconciledSemesters,
+      [{ semCode: "20252", courses: [{ code: "EE4337", credits: 6, letter: "C", isGraduation: true }], retakes: [] }]
+    );
+    expect(plannedBaseC.retakeCredits).toBe(0);
+    expect(plannedBaseC.dedupedCourses.find((c) => c.maMonHoc === "EE4337")?.isRetake).toBe(false);
   });
 });
