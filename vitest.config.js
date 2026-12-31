@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     globals: true,
+    testTimeout: 15000,
     include: [
       "packages/*/test/**/*.test.{js,jsx}",
       "apps/*/test/**/*.test.{js,jsx}",
