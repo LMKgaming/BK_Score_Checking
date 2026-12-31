@@ -371,7 +371,7 @@ describe("Multi-Scenario, Roadmap Tuition & Retake Optimizer UI", () => {
     expect(roadmapTuitionCell.querySelector(".scenario-delta")).toBeNull();
   });
 
-  it("shows explicit roadmap override notice in Danh sách môn and when applying optimizer retakes in roadmap mode", async () => {
+  it("shows explicit roadmap override notice in Danh sách môn and schedules optimizer retakes into roadmap mode", async () => {
     const { simPanel } = await openSimulatorTab();
 
     fireEvent.click(within(simPanel).getByRole("button", { name: /^Lộ trình học kỳ$/i }));
@@ -383,13 +383,48 @@ describe("Multi-Scenario, Roadmap Tuition & Retake Optimizer UI", () => {
       within(simPanel).getByText(/đang tính GPA, xếp loại và biểu đồ theo/i)
     ).toBeInTheDocument();
 
-    // Optimizer apply in roadmap mode clearly explains decoupling
+    // Optimizer apply in roadmap mode schedules retakes directly into roadmap semesters
     fireEvent.click(within(simPanel).getByRole("button", { name: /^Tối ưu cải thiện$/i }));
+    fireEvent.change(within(simPanel).getByLabelText(/Mục tiêu xếp loại/i), {
+      target: { value: "excellent" },
+    });
+    expect(within(simPanel).getByLabelText(/Phạm vi tín chỉ tính tối ưu/i)).toHaveValue(
+      "graduation"
+    );
     fireEvent.click(within(simPanel).getByRole("button", { name: /Gợi ý tổ hợp tối ưu/i }));
+    const resultRegion = await within(simPanel).findByRole("region", {
+      name: /Kết quả gợi ý cải thiện/i,
+    });
+    expect(resultRegion).toHaveTextContent("3.595");
+    expect(resultRegion).toHaveTextContent("Làm tròn 0.01");
+
     fireEvent.click(within(simPanel).getByRole("button", { name: /Áp dụng vào kịch bản/i }));
     expect(
-      within(simPanel).getByText(/Lộ trình học kỳ đang bật nên GPA lộ trình sẽ không tự thay đổi/i)
+      within(simPanel).getByText(/Đã xếp .* môn cải thiện vào lộ trình/i)
     ).toBeInTheDocument();
+
+    // Confirm scheduled retake badge appears inside Lộ trình học kỳ
+    fireEvent.click(within(simPanel).getByRole("button", { name: /^Lộ trình học kỳ$/i }));
+    expect(within(simPanel).getAllByText("Học lại").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("displays explicit 3.595 rounding thresholds in OverviewTab and allows switching optimizer scope", async () => {
+    const { container, simPanel } = await openSimulatorTab();
+    fireEvent.click(screen.getByRole("tab", { name: /^Tổng quan$/i }));
+    const overviewPanel = screen.getByRole("tabpanel", { name: /Tổng quan/i });
+    expect(within(overviewPanel).getAllByText(/gốc ≥ 3\.595/i).length).toBeGreaterThanOrEqual(1);
+    expect(within(overviewPanel).getAllByText(/gốc ≥ 3\.195/i).length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.click(screen.getByRole("tab", { name: /^Thử tính điểm$/i }));
+    fireEvent.click(within(simPanel).getByRole("button", { name: /^Tối ưu cải thiện$/i }));
+    const scopeSelect = within(simPanel).getByLabelText(/Phạm vi tín chỉ tính tối ưu/i);
+    expect(scopeSelect).toHaveValue("current");
+    expect(within(simPanel).getByText(/đạt TB ≥/i)).toBeInTheDocument();
+
+    fireEvent.change(scopeSelect, { target: { value: "graduation" } });
+    expect(scopeSelect).toHaveValue("graduation");
+    expect(within(simPanel).getByText(/Đang tính trên tổng/i)).toBeInTheDocument();
+    expect(EMOJI_RE.test(container.textContent || "")).toBe(false);
   });
 
   it("clears stale RetakeOptimizer results when controls or active scenario change", async () => {

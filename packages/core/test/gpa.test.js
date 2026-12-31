@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  buildSemesterTrend,
   calculateExactGpa,
   calculateBlockGpas,
   calculateMajorGpa,
@@ -7,6 +8,7 @@ import {
   normalizeEarlyGrades,
   score10ToLetter,
   parseSemesterFromTitle,
+  syncCtdtBlocksWithGrades,
 } from "../src/index.js";
 
 const SYNTHETIC_TRANSCRIPT = [
@@ -180,13 +182,13 @@ describe("calculateExactGpa", () => {
       },
     ];
 
-    const normalized = normalizeEarlyGrades(rawEarly, "261");
+    const normalized = normalizeEarlyGrades(rawEarly, "231");
     expect(normalized).toHaveLength(4);
     expect(normalized[1].totalGrade).toBe(9.0);
     expect(normalized[2].totalGrade).toBeNull();
     expect(normalized[3].totalGrade).toBeNull();
 
-    // Only CS201 (3 TC, 9.0 -> A = 4.0) is new & graded; CS101 already exists in transcript
+    // Only CS201 (3 TC, 9.0 -> A = 4.0) is new & graded; same-semester CS101 already exists in transcript
     const merged = calculateExactGpa(SYNTHETIC_TRANSCRIPT, { sotctl: "108/128" }, { earlyGrades: normalized });
     expect(merged.mergedEarlyCount).toBe(1);
     expect(merged.gradedCredits).toBe(103);
@@ -1049,5 +1051,119 @@ describe("calculateBlockGpas and calculateMajorGpa", () => {
       courseCount: 5,
       selectedCount: 3,
     });
+  });
+});
+
+describe("retake early grades, syncCtdtBlocksWithGrades & buildSemesterTrend", () => {
+  it("merges an early grade for a retaken/improved course from a newer semester", () => {
+    const base = [
+      { maHocKy: "20231", maMonHoc: "PH1003", tenMonHoc: "Vật lý 1", soTinChi: 4, diemSo: 6.7, diemChu: "C+", diemDat: "1" },
+    ];
+    const early = [
+      { maHocKy: "20261", maMonHoc: "PH1003", tenMonHoc: "Vật lý 1", soTinChi: 4, totalGrade: 9.0, diemChu: "A" },
+    ];
+    const res = calculateExactGpa(base, { sotctl: "4/128" }, { earlyGrades: early });
+    expect(res.mergedEarlyCount).toBe(1);
+    expect(res.mergedEarlyCredits).toBe(4);
+    expect(res.dedupedCourses[0].diemChu).toBe("A");
+    expect(res.dedupedCourses[0].isImprovement).toBe(true);
+    expect(res.gpa4Exact).toBe(4);
+  });
+
+  it("syncCtdtBlocksWithGrades updates stale blocks, early grades, and spillover without mutating input blocks", () => {
+    const rawBlocks = [
+      {
+        id: "spec",
+        name: "Chuyên ngành",
+        isRequired: false,
+        requiredCredits: 6,
+        earnedCredits: 3,
+        completed: false,
+        courses: [
+          { maMonHoc: "CO3017", tenMonHoc: "KT", soTinChi: 3, diemSo: null, diemChu: "--", passed: false },
+          { maMonHoc: "CO3069", tenMonHoc: "MM", soTinChi: 3, diemSo: null, diemChu: "--", passed: false },
+          { maMonHoc: "CO3027", tenMonHoc: "TMĐT", soTinChi: 3, diemSo: 9.5, diemChu: "A+", passed: true },
+        ],
+      },
+      {
+        id: "free",
+        name: "Tự chọn tự do",
+        isRequired: false,
+        requiredCredits: 3,
+        earnedCredits: 0,
+        completed: false,
+        courses: [],
+      },
+      {
+        id: "pol",
+        name: "Chính trị",
+        isRequired: true,
+        requiredCredits: 2,
+        earnedCredits: 0,
+        completed: false,
+        courses: [
+          { maMonHoc: "SP1037", tenMonHoc: "TTHCM", soTinChi: 2, diemSo: null, diemChu: "--", passed: false },
+        ],
+      },
+      {
+        id: "cond",
+        name: "Điều kiện tốt nghiệp",
+        isRequired: true,
+        requiredCredits: 0,
+        earnedCredits: 0,
+        completed: false,
+        courses: [{ maMonHoc: "ENG", tenMonHoc: "English", soTinChi: 0, passed: false }],
+      },
+    ];
+    const transcript = [
+      { maHocKy: "20261", maMonHoc: "CO3027", tenMonHoc: "TMĐT", soTinChi: 3, diemSo: 9.5, diemChu: "A+", diemDat: "1" },
+      { maHocKy: "20261", maMonHoc: "CO3017", tenMonHoc: "KT", soTinChi: 3, diemSo: 8.3, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20261", maMonHoc: "CO3069", tenMonHoc: "MM", soTinChi: 3, diemSo: 9.1, diemChu: "A", diemDat: "1" },
+    ];
+    const early = [
+      { maHocKy: "20261", maMonHoc: "SP1037", tenMonHoc: "TTHCM", soTinChi: 2, totalGrade: 7.7, diemChu: "B" },
+    ];
+    const summary = calculateExactGpa(transcript, { sotctl: "3/11" }, { earlyGrades: early, ctdtBlocks: rawBlocks });
+    const synced = syncCtdtBlocksWithGrades(rawBlocks, transcript, { earlyGrades: early, summary });
+
+    // Input blocks stay untouched
+    expect(rawBlocks[0].earnedCredits).toBe(3);
+    expect(rawBlocks[1].earnedCredits).toBe(0);
+    expect(rawBlocks[2].courses[0].passed).toBe(false);
+
+    // Synced blocks reflect official + early + spillover
+    expect(synced[0].earnedCredits).toBe(6);
+    expect(synced[0].completed).toBe(true);
+    expect(synced[0].courses[0].diemChu).toBe("B+");
+    expect(synced[1].earnedCredits).toBe(3);
+    expect(synced[1].completed).toBe(true);
+    expect(synced[2].earnedCredits).toBe(2);
+    expect(synced[2].completed).toBe(true);
+    expect(synced[2].courses[0].isEarlyRow).toBe(true);
+    // 0-credit requirement block preserved
+    expect(synced[3].completed).toBe(false);
+  });
+
+  it("buildSemesterTrend appends missing latest semester and updates on mergeEarlyEnabled", () => {
+    const transcript = [
+      { maHocKy: "20252", maMonHoc: "C1", tenMonHoc: "M1", soTinChi: 4, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+      { maHocKy: "20261", maMonHoc: "C2", tenMonHoc: "M2", soTinChi: 4, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+    ];
+    const scholarship = [
+      { maNamHocHocKy: "20252", diemTBTLHKHe4: "3.00", diemTBTLChungHe4: "3.00", diemTBTLHKHe10: "7.50" },
+    ];
+    const early = [
+      { maHocKy: "20261", maMonHoc: "C3", tenMonHoc: "M3", soTinChi: 4, totalGrade: 7.5, diemChu: "B" },
+    ];
+
+    const off = buildSemesterTrend(transcript, scholarship, { earlyGrades: early, mergeEarlyEnabled: false });
+    expect(off.map((s) => s.maNamHocHocKy)).toEqual(["20261", "20252"]);
+    expect(off[0].diemTBTLHKHe4).toBe("4.00");
+    expect(off[0].diemTBTLChungHe4).toBe("3.50");
+
+    const merged = buildSemesterTrend(transcript, scholarship, { earlyGrades: early, mergeEarlyEnabled: true });
+    expect(merged.map((s) => s.maNamHocHocKy)).toEqual(["20261", "20252"]);
+    expect(merged[0].diemTBTLHKHe4).toBe("3.50");
+    expect(merged[0].diemTBTLChungHe4).toBe("3.33");
   });
 });

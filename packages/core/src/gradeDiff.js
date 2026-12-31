@@ -120,7 +120,15 @@ export function diffGradeSnapshots(prevSnapshot, nextSnapshot) {
       normalizeLetter(prevVal.diemChu) !== normalizeLetter(nextEntry.diemChu);
     const prevComp = String(prevVal.compSig || "");
     const nextComp = String(nextEntry.compSig || "");
-    const compChanged = Boolean(nextComp) && nextComp !== prevComp;
+    const prevLetterNorm = normalizeLetter(prevVal.diemChu);
+    const prevHadOfficialGrade =
+      prevVal.diemSo !== null &&
+      prevVal.diemSo !== undefined &&
+      prevLetterNorm !== "" &&
+      prevLetterNorm !== "--";
+    const isFirstComponentHydration =
+      prevHadOfficialGrade && !prevComp && !scoreChanged && !letterChanged;
+    const compChanged = Boolean(nextComp) && nextComp !== prevComp && !isFirstComponentHydration;
 
     if (scoreChanged || letterChanged || compChanged) {
       changedKeys.push(key);

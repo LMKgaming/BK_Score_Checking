@@ -155,8 +155,14 @@ function isProjectCourse(item) {
 }
 
 function getStandingLabel(finalSummary = {}) {
-  const gpa4 = Number(finalSummary.gpa4Round2) || 0;
-  let tierIdx = HONOR_TIERS.findIndex((t) => gpa4 >= t.rawThreshold);
+  const hasRound2 =
+    finalSummary.gpa4Round2 !== null &&
+    finalSummary.gpa4Round2 !== undefined &&
+    Number.isFinite(Number(finalSummary.gpa4Round2));
+  const gpa4 = hasRound2 ? Number(finalSummary.gpa4Round2) : Number(finalSummary.gpa4Exact) || 0;
+  let tierIdx = HONOR_TIERS.findIndex((t) =>
+    hasRound2 ? gpa4 + 1e-12 >= t.displayThreshold : gpa4 + 1e-12 >= t.rawThreshold
+  );
   if (tierIdx === -1) return "Yếu / Dưới TB";
   if (finalSummary.exceedsRetakeLimit && tierIdx <= 1) {
     tierIdx += 1;
@@ -984,6 +990,8 @@ export function optimizeRetakeCombination({
   targetLetter = "A",
   maxCredits = 18,
   freeSlotCredits = 0,
+  futureCredits = 0,
+  futurePoints4 = 0,
   tuitionConfig = {},
   semCode = "",
   maxOptions = 4,
@@ -1012,8 +1020,12 @@ export function optimizeRetakeCombination({
   const basePoints4 = hasPoints4
     ? Number(baseSummary.totalGradePoints4)
     : (Number(baseSummary?.gpa4Exact) || 0) * baseGradedCredits;
+  const extraCr = Math.max(0, Number(futureCredits) || 0);
+  const extraPts4 = extraCr > 0 ? Math.max(0, Number(futurePoints4) || 0) : 0;
+  const effectiveGradedCredits = baseGradedCredits + extraCr;
+  const effectivePoints4 = basePoints4 + extraPts4;
   const baseRetakeCredits = Number(baseSummary?.retakeCredits) || 0;
-  const requiredCredits = Number(baseSummary?.requiredCredits) || baseGradedCredits || 1;
+  const requiredCredits = Number(baseSummary?.requiredCredits) || effectiveGradedCredits || 1;
   const maxCr = Math.max(0, Number(maxCredits) || 0);
   const freeSlots = Math.max(0, Number(freeSlotCredits) || 0);
   const semParts = parseSemesterParts(semCode);
@@ -1034,7 +1046,7 @@ export function optimizeRetakeCombination({
     ...fields,
   });
 
-  if (baseGradedCredits <= 0) {
+  if (effectiveGradedCredits <= 0) {
     return baseResult({
       achievable: false,
       selectedCourses: [],
@@ -1051,7 +1063,7 @@ export function optimizeRetakeCombination({
     });
   }
 
-  const baseGpa4 = basePoints4 / baseGradedCredits;
+  const baseGpa4 = effectivePoints4 / effectiveGradedCredits;
   if (baseGpa4 + 1e-12 >= tier.rawThreshold) {
     return baseResult({
       achievable: true,
@@ -1069,11 +1081,12 @@ export function optimizeRetakeCombination({
     });
   }
 
-  const neededGain = tier.rawThreshold * baseGradedCredits - basePoints4;
+  const neededGain = tier.rawThreshold * effectiveGradedCredits - effectivePoints4;
   const ranked = rankRetakeCandidates(baseSummary?.dedupedCourses);
   const pool = [];
 
   for (const { course } of ranked) {
+    if (course?.isPlanned) continue;
     const code = String(course?.maMonHoc ?? course?.code ?? "").trim().toUpperCase();
     if (!code || excludedSet.has(code) || surplusExcludedCodes.has(code)) continue;
     const credits = Number(course?.soTinChi) || 0;
@@ -1137,7 +1150,7 @@ export function optimizeRetakeCombination({
       return a.maMonHoc.localeCompare(b.maMonHoc);
     });
 
-    const projectedGpa4 = (basePoints4 + totalGain) / baseGradedCredits;
+    const projectedGpa4 = (effectivePoints4 + totalGain) / effectiveGradedCredits;
     const freeSlotCreditsUsed = Math.min(totalCredits, freeSlots);
     const paidCredits = Math.max(0, totalCredits - freeSlots);
 
@@ -1163,7 +1176,8 @@ export function optimizeRetakeCombination({
   const isBetterMinCredits = (cand, best) => {
     if (cand.credits !== best.credits) return cand.credits < best.credits;
     if (cand.retake !== best.retake) return cand.retake < best.retake;
-    return cand.count < best.count;
+    if (cand.count !== best.count) return cand.count < best.count;
+    return cand.gain > best.gain + 1e-12;
   };
 
   const pruneMinCredits = ({ idx, curCredits, curGain, best, suffixMaxDensity }) => {
@@ -1386,4 +1400,117 @@ export function compareScenarios(evaluatedList = [], baselineId) {
       isBaseline: item.id === baseline.id,
     };
   });
+}
+
+function getSemNonAuditCreditsLocal(sem) {
+  const all = [
+    ...(Array.isArray(sem?.courses) ? sem.courses : []),
+    ...(Array.isArray(sem?.retakes) ? sem.retakes : []),
+  ];
+  return all.reduce(
+    (sum, it) => sum + (it?.isAudit ? 0 : Math.max(0, Number(it?.credits ?? it?.soTinChi) || 0)),
+    0
+  );
+}
+
+/**
+ * Schedules optimized retake/improvement courses into an existing roadmap's semesters,
+ * updating existing retake entries or picking the earliest non-summer semester with capacity
+ * (preferring 18 TC / 14 TC free-slot cap, then maxCreditsMain, else opening a new semester).
+ */
+export function scheduleImprovementsIntoRoadmap(
+  semesters = [],
+  selectedCourses = [],
+  { profile = {}, currentSemesterCode = "20261" } = {}
+) {
+  const programInfo = parseStudentProgramInfo(profile);
+  const limits = programInfo.creditLimits;
+  const preferredCap =
+    programInfo.trainingMode === "part_time" ? limits.designCreditsMain : 18;
+
+  const nextSems = (Array.isArray(semesters) ? semesters : [])
+    .map((s) => ({
+      ...s,
+      courses: Array.isArray(s?.courses) ? s.courses.map((c) => ({ ...c })) : [],
+      retakes: Array.isArray(s?.retakes) ? s.retakes.map((r) => ({ ...r })) : [],
+    }))
+    .sort((a, b) => parseSemesterNumeric(a.semCode) - parseSemesterNumeric(b.semCode));
+
+  const targetSemCodes = [];
+  const now = Date.now();
+  let seq = 0;
+
+  for (const c of Array.isArray(selectedCourses) ? selectedCourses : []) {
+    const code = String(c?.maMonHoc ?? c?.code ?? "").trim().toUpperCase();
+    if (!code) continue;
+    const credits = Math.max(0, Number(c?.soTinChi ?? c?.credits) || 0);
+    const letter = String(c?.targetLetter ?? c?.letter ?? "A").trim().toUpperCase();
+    const safeLetter = letter in LETTER_TO_GPA4 ? letter : "A";
+
+    let existingEntry = null;
+    let existingSemCode = null;
+    for (const s of nextSems) {
+      const found = s.retakes.find(
+        (r) => String(r?.code ?? r?.maMonHoc ?? "").trim().toUpperCase() === code
+      );
+      if (found) {
+        existingEntry = found;
+        existingSemCode = s.semCode;
+        break;
+      }
+    }
+    if (existingEntry) {
+      existingEntry.letter = safeLetter;
+      if (existingSemCode && !targetSemCodes.includes(existingSemCode)) {
+        targetSemCodes.push(existingSemCode);
+      }
+      continue;
+    }
+
+    let targetSem = nextSems.find(
+      (s) => !s.isSummer && getSemNonAuditCreditsLocal(s) + credits <= preferredCap
+    );
+    if (!targetSem) {
+      targetSem = nextSems.find(
+        (s) => !s.isSummer && getSemNonAuditCreditsLocal(s) + credits <= limits.maxCreditsMain
+      );
+    }
+    if (!targetSem) {
+      const lastSem = nextSems[nextSems.length - 1];
+      const baseSemCode = lastSem?.semCode || currentSemesterCode;
+      const newSemCode = nextSemesterCode(baseSemCode, { includeSummer: false });
+      targetSem = {
+        semCode: newSemCode,
+        isSummer: false,
+        courses: [],
+        retakes: [],
+      };
+      nextSems.push(targetSem);
+      nextSems.sort((a, b) => parseSemesterNumeric(a.semCode) - parseSemesterNumeric(b.semCode));
+    }
+
+    seq += 1;
+    targetSem.retakes.push({
+      id: `opt_retake_${code}_${now}_${seq}`,
+      code,
+      maMonHoc: code,
+      name: c?.tenMonHoc ? `${code} ${c.tenMonHoc}` : code,
+      credits,
+      letter: safeLetter,
+      isRetake: true,
+      isAudit: false,
+      isInternship: isInternshipCourse(c),
+      isGraduation: Boolean(c?.requiresMinC),
+      isPlaceholder: false,
+    });
+
+    if (!targetSemCodes.includes(targetSem.semCode)) {
+      targetSemCodes.push(targetSem.semCode);
+    }
+  }
+
+  return {
+    semesters: nextSems,
+    targetSemCodes,
+  };
 }

@@ -192,6 +192,15 @@ export function TranscriptTab({
     return map;
   }, [earlyGrades, loadedEarlySemester]);
 
+  const loadedSem5 = toSem5(loadedEarlySemester);
+  const loadedSemEarlyCount = useMemo(() => {
+    if (loadedEarlySemester === null) return 0;
+    return (Array.isArray(earlyGrades) ? earlyGrades : []).filter((eg) => {
+      const s5 = toSem5(eg?.maHocKy);
+      return !s5 || !loadedSem5 || s5 === loadedSem5;
+    }).length;
+  }, [earlyGrades, loadedEarlySemester, loadedSem5]);
+
   const mergedCourses = useMemo(() => {
     const official = Array.isArray(transcriptCourses) ? transcriptCourses : [];
     const earlyList = Array.isArray(earlyGrades) ? earlyGrades : [];
@@ -199,7 +208,8 @@ export function TranscriptTab({
     const officialKeys = new Set();
     const enriched = official.map((c) => {
       const code = String(c?.maMonHoc || "").trim().toUpperCase();
-      const key = `${c.maHocKy}_${code}`;
+      const sem5 = toSem5(c?.maHocKy) || String(c?.maHocKy || "").trim().toUpperCase();
+      const key = `${sem5}_${code}`;
       officialKeys.add(key);
       const match = earlyByKey.get(key);
       const requiresMinC = isGraduationCourse(c, ctdtBlocks);
@@ -743,9 +753,9 @@ export function TranscriptTab({
           {loadedEarlySemester !== null && (
             <div className="early-inline-bar">
               <span className="muted tabular">
-                {earlyGrades.length > 0
-                  ? `Đã tải ${earlyGrades.length} môn kỳ ${formatSemesterOption(toSem5(loadedEarlySemester))}`
-                  : `Chưa có điểm mới cho ${formatSemesterOption(toSem5(loadedEarlySemester))}`}
+                {loadedSemEarlyCount > 0
+                  ? `Đã tải ${loadedSemEarlyCount} môn kỳ ${formatSemesterOption(loadedSem5)}`
+                  : `Chưa có điểm mới cho ${formatSemesterOption(loadedSem5)}`}
               </span>
               {hasGradedEarly && onToggleMergeEarly && (
                 <label className="roadmap-check" style={{ fontSize: "0.82rem" }}>

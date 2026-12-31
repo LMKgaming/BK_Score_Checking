@@ -45,7 +45,9 @@ function printSemesterTranscript(subjects) {
 
   subjects.forEach((item, index) => {
     const schar = item.soTinChi > 1 ? "s" : "";
-    totalCredit += item.soTinChi;
+    if (item.totalGrade !== null && item.soTinChi > 0) {
+      totalCredit += item.soTinChi;
+    }
 
     console.log(
       chalk.bold.cyanBright(`${index + 1}. [${item.maMonHoc}] ${item.tenMonHocEn || item.tenMonHoc}`)

@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from "react";
 import {
+  HONOR_TIERS,
+  LETTER_TO_GPA4,
+  ceilTo2,
   optimizeRetakeCombination,
   rankRetakeCandidates,
 } from "@bksc/core";
@@ -7,20 +10,22 @@ import { formatVnd } from "./ScenarioComparison.jsx";
 import { IconAlertTriangle, IconCheck, IconSparkles } from "./Icons.jsx";
 
 const TIER_OPTIONS = [
-  { key: "excellent", label: "Xuất sắc 3.60" },
-  { key: "very_good", label: "Giỏi 3.20" },
-  { key: "good", label: "Khá 2.50" },
+  { key: "excellent", label: "Xuất sắc · ≥ 3.60 (gốc ≥ 3.595)" },
+  { key: "very_good", label: "Giỏi · ≥ 3.20 (gốc ≥ 3.195)" },
+  { key: "good", label: "Khá · ≥ 2.50 (gốc ≥ 2.495)" },
 ];
 
 export function RetakeOptimizer({
   baseSummary = {},
   tuitionConfig = {},
   roadmapEvaluation = null,
+  plannedCourses = [],
   onApplyRetakes,
 }) {
   const [targetTierKey, setTargetTierKey] = useState("very_good");
   const [targetLetter, setTargetLetter] = useState("A");
   const [maxCredits, setMaxCredits] = useState(18);
+  const [userSelectedScope, setUserSelectedScope] = useState(null);
   const [excludedCodes, setExcludedCodes] = useState([]);
   const [result, setResult] = useState(null);
   const [selectedOptionIdx, setSelectedOptionIdx] = useState(0);
@@ -29,6 +34,88 @@ export function RetakeOptimizer({
     () => rankRetakeCandidates(baseSummary?.dedupedCourses),
     [baseSummary?.dedupedCourses]
   );
+
+  const futureInfo = useMemo(() => {
+    const existingCodes = new Set(
+      (Array.isArray(baseSummary?.dedupedCourses) ? baseSummary.dedupedCourses : [])
+        .map((c) => String(c?.maMonHoc ?? c?.code ?? "").trim().toUpperCase())
+        .filter(Boolean)
+    );
+
+    const roadmapPlanned = Array.isArray(roadmapEvaluation?.finalSummary?.dedupedCourses)
+      ? roadmapEvaluation.finalSummary.dedupedCourses.filter((c) => c?.isPlanned)
+      : [];
+    if (roadmapPlanned.length > 0) {
+      let credits = 0;
+      let points4 = 0;
+      for (const c of roadmapPlanned) {
+        const cr = Math.max(0, Number(c?.soTinChi) || 0);
+        const g4 =
+          typeof c?.gpa4 === "number"
+            ? c.gpa4
+            : LETTER_TO_GPA4[String(c?.diemChu || "").toUpperCase()] ?? 0;
+        credits += cr;
+        points4 += cr * g4;
+      }
+      if (credits > 0) {
+        return { credits, points4, source: "roadmap" };
+      }
+    }
+
+    if (Array.isArray(plannedCourses) && plannedCourses.length > 0) {
+      let credits = 0;
+      let points4 = 0;
+      for (const p of plannedCourses) {
+        const code = String(p?.code || "").trim().toUpperCase();
+        if (code && existingCodes.has(code)) continue;
+        const cr = Math.max(0, Number(p?.credits) || 0);
+        const letter = String(p?.letter || "").trim().toUpperCase();
+        if (cr <= 0 || !(letter in LETTER_TO_GPA4)) continue;
+        credits += cr;
+        points4 += cr * LETTER_TO_GPA4[letter];
+      }
+      if (credits > 0) {
+        return { credits, points4, source: "planned" };
+      }
+    }
+
+    const remainingCredits = Math.max(0, Number(baseSummary?.remainingCredits) || 0);
+    if (remainingCredits > 0) {
+      return {
+        credits: remainingCredits,
+        points4: remainingCredits * 4.0,
+        source: "remaining",
+      };
+    }
+
+    return { credits: 0, points4: 0, source: "none" };
+  }, [baseSummary, roadmapEvaluation, plannedCourses]);
+
+  const baseGradedCr = Number(baseSummary?.gradedCredits) || 0;
+  const basePts4 = Number.isFinite(Number(baseSummary?.totalGradePoints4))
+    ? Number(baseSummary.totalGradePoints4)
+    : (Number(baseSummary?.gpa4Exact) || 0) * baseGradedCr;
+  const finalTotalCr = baseGradedCr + futureInfo.credits;
+  const selectedTier =
+    HONOR_TIERS.find((t) => t.key === targetTierKey) || HONOR_TIERS[1];
+
+  const projectedNoRetakeGpa =
+    finalTotalCr > 0 ? (basePts4 + futureInfo.points4) / finalTotalCr : 0;
+  const maxRemainingGpa =
+    finalTotalCr > 0 ? (basePts4 + futureInfo.credits * 4.0) / finalTotalCr : 0;
+  const autoScope =
+    futureInfo.credits > 0 && projectedNoRetakeGpa + 1e-12 < selectedTier.rawThreshold
+      ? "graduation"
+      : "current";
+  const scope = futureInfo.credits > 0 ? userSelectedScope ?? autoScope : "current";
+
+  const remainingCanCoverTier =
+    scope === "current" &&
+    futureInfo.credits > 0 &&
+    maxRemainingGpa + 1e-12 >= selectedTier.rawThreshold;
+  const neededAvgForRemaining = remainingCanCoverTier
+    ? Math.max(0, (selectedTier.rawThreshold * finalTotalCr - basePts4) / futureInfo.credits)
+    : null;
 
   const freeSlotCredits = useMemo(() => {
     const sems = roadmapEvaluation?.semesters;
@@ -59,6 +146,8 @@ export function RetakeOptimizer({
       targetLetter,
       maxCredits: Math.max(0, Number(maxCredits) || 0),
       freeSlotCredits,
+      futureCredits: scope === "graduation" ? futureInfo.credits : 0,
+      futurePoints4: scope === "graduation" ? futureInfo.points4 : 0,
       tuitionConfig,
       semCode: targetSemCode,
     });
@@ -78,7 +167,7 @@ export function RetakeOptimizer({
             <h2 className="scenario-title">Gợi ý tổ hợp cải thiện tối ưu</h2>
           </div>
           <p className="section-sub" style={{ margin: 0 }}>
-            Tự động chọn tổ hợp ít tín chỉ nhất để đạt mốc GPA mục tiêu, ưu tiên môn tăng điểm cao.
+            Tự động chọn tổ hợp ít tín chỉ nhất để đạt mốc GPA mục tiêu (theo làm tròn 0.01), ưu tiên môn tăng điểm cao.
           </p>
         </div>
 
@@ -126,6 +215,27 @@ export function RetakeOptimizer({
         </label>
 
         <label className="field">
+          <span>Phạm vi tính</span>
+          <select
+            className="bk-select bk-select-sm"
+            aria-label="Phạm vi tín chỉ tính tối ưu"
+            value={scope}
+            onChange={(e) => {
+              setUserSelectedScope(e.target.value);
+              setResult(null);
+              setSelectedOptionIdx(0);
+            }}
+          >
+            {futureInfo.credits > 0 && (
+              <option value="graduation">
+                Tốt nghiệp dự kiến ({finalTotalCr} TC)
+              </option>
+            )}
+            <option value="current">Bảng điểm hiện tại ({baseGradedCr} TC)</option>
+          </select>
+        </label>
+
+        <label className="field">
           <span>Số tín chỉ tối đa</span>
           <input
             type="number"
@@ -142,6 +252,28 @@ export function RetakeOptimizer({
           />
         </label>
       </div>
+
+      {remainingCanCoverTier && neededAvgForRemaining !== null && (
+        <div className="notice notice-info" role="status">
+          Lưu ý: Bạn còn <strong>{futureInfo.credits} TC</strong> chưa học — đạt TB ≥{" "}
+          <strong>{ceilTo2(neededAvgForRemaining).toFixed(2)}</strong> ở các môn còn lại là đủ mốc{" "}
+          {selectedTier.name} (gốc ≥ {selectedTier.rawThreshold.toFixed(3)}) mà không cần cải thiện
+          môn cũ.
+        </div>
+      )}
+
+      {scope === "graduation" && futureInfo.credits > 0 && (
+        <div className="muted" style={{ fontSize: "0.78rem" }}>
+          Đang tính trên tổng <strong>{finalTotalCr} TC</strong> ({baseGradedCr} TC đã có điểm +{" "}
+          {futureInfo.credits} TC{" "}
+          {futureInfo.source === "roadmap"
+            ? "theo lộ trình học kỳ"
+            : futureInfo.source === "planned"
+              ? "theo danh sách môn dự kiến"
+              : "còn lại giả định đạt A"}
+          ).
+        </div>
+      )}
 
       {candidates.length > 0 && (
         <div className="stack" style={{ gap: "0.4rem" }}>
@@ -255,9 +387,13 @@ export function RetakeOptimizer({
                 {activeOption.projectedGpa4Exact.toFixed(4)}
                 <span className="muted" style={{ fontWeight: 400 }}>
                   {" "}
-                  · Xét TN: {activeOption.projectedGpa4Round2.toFixed(2)}
+                  · Làm tròn 0.01: {activeOption.projectedGpa4Round2.toFixed(2)}
                 </span>
               </strong>
+              <span className="muted" style={{ fontSize: "0.72rem" }}>
+                Mốc đạt: ≥ {result.targetTier.rawThreshold.toFixed(3)} →{" "}
+                {result.targetTier.displayThreshold.toFixed(2)}
+              </span>
             </div>
             <div className="optimizer-metric">
               <span className="muted">Học phí phát sinh ước tính</span>
@@ -298,7 +434,9 @@ export function RetakeOptimizer({
             </div>
           ) : result.achievable ? (
             <p className="muted" style={{ margin: 0, fontSize: "0.82rem" }}>
-              GPA hiện tại đã đạt mốc mục tiêu mà không cần học lại thêm môn nào.
+              GPA{" "}
+              {scope === "graduation" ? "dự kiến tốt nghiệp" : "hiện tại"} đã đạt mốc mục tiêu mà
+              không cần học lại thêm môn nào.
             </p>
           ) : null}
         </div>

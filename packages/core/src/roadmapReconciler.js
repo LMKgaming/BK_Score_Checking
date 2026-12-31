@@ -432,6 +432,10 @@ function buildBoostFutureGradesSuggestion({
   const neededDelta = targetTier.rawThreshold * currentCr - currentPts;
   const requiredFutureGpa4 = (futureCurrentPts + neededDelta) / futureCredits;
 
+  if (requiredFutureGpa4 <= 1e-9) {
+    return null;
+  }
+
   if (requiredFutureGpa4 > 4.0 + 1e-9) {
     return {
       id: "boost_future_grades",
@@ -447,6 +451,7 @@ function buildBoostFutureGradesSuggestion({
   for (const candidateLetter of BOOST_CANDIDATE_LETTERS) {
     const candGpa4 = LETTER_TO_GPA4[candidateLetter];
     const candSems = cloneSemesters(baseNextSems);
+    let raisedCount = 0;
     for (const s of candSems) {
       for (const bucket of [s.courses, s.retakes]) {
         for (const it of bucket) {
@@ -455,10 +460,12 @@ function buildBoostFutureGradesSuggestion({
           const curGpa4 = LETTER_TO_GPA4[curLetter] ?? 0;
           if (curGpa4 < candGpa4) {
             it.letter = candidateLetter;
+            raisedCount += 1;
           }
         }
       }
     }
+    if (raisedCount === 0) continue;
 
     const candEval = evaluateRoadmapScenario({
       baseSummary,
@@ -888,10 +895,7 @@ export function reconcileRoadmapWithTranscript({
   }
 
   let boostSug = null;
-  if (
-    (failedItems.length > 0 || totalCounts.below > 0) &&
-    (!stillMeetsTargetTier || totalDeltaPoints4 < -1e-6)
-  ) {
+  if ((failedItems.length > 0 || totalCounts.below > 0) && !stillMeetsTargetTier) {
     const baseNextSems = scheduleRetakesSug
       ? scheduleRetakesSug.nextSemesters
       : settledSemesters;
@@ -916,7 +920,7 @@ export function reconcileRoadmapWithTranscript({
     (!stillMeetsTargetTier || boostSug?.feasible === false)
   ) {
     const opt = optimizeRetakeCombination({
-      baseSummary,
+      baseSummary: settledEvaluation.finalSummary,
       targetTierKey: targetTier.key,
       targetLetter: "A",
       maxCredits: 18,
