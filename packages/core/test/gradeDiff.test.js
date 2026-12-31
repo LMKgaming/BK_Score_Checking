@@ -234,4 +234,90 @@ describe("gradeDiff", () => {
       "20261_CS301": { diemSo: null, diemChu: "", compSig: "gk:8.0" },
     });
   });
+
+  it("ignores first component hydration on already-official graded courses while still detecting new courses and score updates", () => {
+    const officialBaseline = buildGradeSnapshot([
+      { maHocKy: "20261", maMonHoc: "CO3017", diemSo: 8.3, diemChu: "B+" },
+      { maHocKy: "20261", maMonHoc: "CO3069", diemSo: 9.1, diemChu: "A" },
+      { maHocKy: "20252", maMonHoc: "CO2001", diemSo: 9.0, diemChu: "A" },
+    ]);
+
+    const afterEarly261 = buildGradeSnapshot(
+      [
+        { maHocKy: "20261", maMonHoc: "CO3017", diemSo: 8.3, diemChu: "B+" },
+        { maHocKy: "20261", maMonHoc: "CO3069", diemSo: 9.1, diemChu: "A" },
+        { maHocKy: "20252", maMonHoc: "CO2001", diemSo: 9.0, diemChu: "A" },
+      ],
+      [
+        {
+          maHocKy: "20261",
+          maMonHoc: "CO3017",
+          totalGrade: 8.3,
+          diemChu: "B+",
+          components: [{ code: "thi", grade: "8.5" }],
+        },
+        {
+          maHocKy: "20261",
+          maMonHoc: "CO3069",
+          totalGrade: 9.1,
+          diemChu: "A",
+          components: [{ code: "thi", grade: "9.0" }],
+        },
+        {
+          maHocKy: "20261",
+          maMonHoc: "SP1037",
+          totalGrade: 7.7,
+          diemChu: "B",
+          components: [{ code: "thi", grade: "7.0" }],
+        },
+      ]
+    );
+
+    expect(diffGradeSnapshots(officialBaseline, afterEarly261)).toEqual({
+      addedKeys: ["20261_SP1037"],
+      changedKeys: [],
+      allNewKeys: ["20261_SP1037"],
+      totalNewCount: 1,
+    });
+
+    const afterEarly252 = buildGradeSnapshot(
+      [
+        { maHocKy: "20261", maMonHoc: "CO3017", diemSo: 8.3, diemChu: "B+" },
+        { maHocKy: "20261", maMonHoc: "CO3069", diemSo: 9.1, diemChu: "A" },
+        { maHocKy: "20252", maMonHoc: "CO2001", diemSo: 9.0, diemChu: "A" },
+      ],
+      [
+        {
+          maHocKy: "20252",
+          maMonHoc: "CO2001",
+          totalGrade: 9.0,
+          diemChu: "A",
+          components: [{ code: "thi", grade: "9.0" }],
+        },
+      ]
+    );
+    expect(diffGradeSnapshots(officialBaseline, afterEarly252)).toEqual({
+      addedKeys: [],
+      changedKeys: [],
+      allNewKeys: [],
+      totalNewCount: 0,
+    });
+
+    // Subsequent component change after hydration IS still detected
+    const afterCompChange = buildGradeSnapshot(
+      [{ maHocKy: "20261", maMonHoc: "CO3017", diemSo: 8.3, diemChu: "B+" }],
+      [
+        {
+          maHocKy: "20261",
+          maMonHoc: "CO3017",
+          totalGrade: 8.3,
+          diemChu: "B+",
+          components: [{ code: "thi", grade: "9.0" }],
+        },
+      ]
+    );
+    expect(diffGradeSnapshots(afterEarly261, afterCompChange).changedKeys).toContain(
+      "20261_CO3017"
+    );
+  });
 });

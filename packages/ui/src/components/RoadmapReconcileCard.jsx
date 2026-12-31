@@ -46,6 +46,9 @@ function pickPrimarySuggestionId(reconciliation) {
     );
   }
   if (status === "below") {
+    if (reconciliation?.stillMeetsTargetTier) {
+      return findByType("settle_clean")?.id || actionable[0].id;
+    }
     return (
       findByType("boost_future_grades")?.id ||
       findByType("optimize_retakes")?.id ||
@@ -101,7 +104,8 @@ export function RoadmapReconcileCard({
             </strong>{" "}
             (
             <span className="mono tabular">
-              {reconciliation.targetTier.displayThreshold.toFixed(2)}
+              ≥ {reconciliation.targetTier.displayThreshold.toFixed(2)} · gốc ≥{" "}
+              {reconciliation.targetTier.rawThreshold.toFixed(3)}
             </span>
             )
           </span>

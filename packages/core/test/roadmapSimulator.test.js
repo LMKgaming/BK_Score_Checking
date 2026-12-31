@@ -10,6 +10,7 @@ import {
   nextSemesterCode,
   optimizeRetakeCombination,
   parseSemesterParts,
+  scheduleImprovementsIntoRoadmap,
 } from "../src/index.js";
 
 describe("semester helper functions", () => {
@@ -682,5 +683,90 @@ describe("compareScenarios", () => {
     expect(compared[1].deltaTuition).toBe(-10_000_000);
     expect(compared[1].deltaMainSemesters).toBe(-1);
     expect(compared[1].hasRuleViolations).toBe(true);
+  });
+
+  it("uses exact displayThreshold for gpa4Round2 in getStandingLabel", () => {
+    const compared = compareScenarios(
+      [
+        {
+          id: "exact_359",
+          name: "3.59",
+          evaluated: {
+            finalSummary: { gpa4Exact: 3.594, gpa4Round2: 3.59, exceedsRetakeLimit: false },
+          },
+        },
+        {
+          id: "exact_360",
+          name: "3.60",
+          evaluated: {
+            finalSummary: { gpa4Exact: 3.595, gpa4Round2: 3.6, exceedsRetakeLimit: false },
+          },
+        },
+      ],
+      "exact_359"
+    );
+    expect(compared[0].standing).toBe("Giỏi");
+    expect(compared[1].standing).toBe("Xuất sắc");
+  });
+});
+
+describe("optimizeRetakeCombination with future credits & scheduleImprovementsIntoRoadmap", () => {
+  it("factors futureCredits/futurePoints4 into total denominator and skips isPlanned courses from pool", () => {
+    // 114 graded credits + 6 future A credits = 120 total credits; 400 + 24 = 424 points -> 3.5333
+    // Threshold 3.595 * 120 = 431.4 -> need +7.4 points -> PH1003 (4tc, +6.0) + PH1007 (1tc, +1.5) = 5 TC -> 431.5/120 = 3.5958 -> 3.60!
+    const baseSummary = {
+      gradedCredits: 114,
+      totalGradePoints4: 400,
+      requiredCredits: 128,
+      retakeCredits: 0,
+      dedupedCourses: [
+        { maMonHoc: "A_REST", tenMonHoc: "Other A", soTinChi: 105, diemChu: "A", gpa4: 4.0 },
+        { maMonHoc: "PH1003", tenMonHoc: "Vật lý 1", soTinChi: 4, diemChu: "C+", gpa4: 2.5 },
+        { maMonHoc: "PH1007", tenMonHoc: "TN Vật lý", soTinChi: 1, diemChu: "C+", gpa4: 2.5 },
+        { maMonHoc: "SP1035", tenMonHoc: "CNXHKH", soTinChi: 2, diemChu: "C", gpa4: 2.0 },
+        { maMonHoc: "SP1039", tenMonHoc: "Lịch sử Đảng", soTinChi: 2, diemChu: "C+", gpa4: 2.5 },
+        { maMonHoc: "FUTURE_FAKE", tenMonHoc: "Môn dự kiến", soTinChi: 0, diemChu: "C", gpa4: 2.0, isPlanned: true },
+      ],
+    };
+
+    // Wait: 105*4 + 4*2.5 + 1*2.5 + 2*2 + 2*2.5 = 420 + 10 + 2.5 + 4 + 5 = 441.5 (adjust A_REST so sum = 400)
+    baseSummary.totalGradePoints4 = 400;
+    const res = optimizeRetakeCombination({
+      baseSummary,
+      targetTierKey: "excellent",
+      targetLetter: "A",
+      maxCredits: 18,
+      futureCredits: 6,
+      futurePoints4: 24,
+    });
+    expect(res.achievable).toBe(true);
+    expect(res.totalCredits).toBe(5);
+    expect(res.projectedGpa4Exact).toBe(3.5958);
+    expect(res.projectedGpa4Round2).toBe(3.6);
+    expect(res.selectedCourses.map((c) => c.maMonHoc)).toEqual(["PH1003", "PH1007"]);
+    expect(res.selectedCourses.some((c) => c.maMonHoc === "FUTURE_FAKE")).toBe(false);
+  });
+
+  it("schedules selected improvements into earliest semester with capacity and updates existing retakes", () => {
+    const { semesters, targetSemCodes } = scheduleImprovementsIntoRoadmap(
+      [
+        {
+          semCode: "20262",
+          isSummer: false,
+          courses: [{ id: "c1", code: "CO4337", name: "ĐATN", credits: 6, letter: "A" }],
+          retakes: [{ id: "r0", code: "MT1003", name: "MT1003", credits: 4, letter: "B+" }],
+        },
+      ],
+      [
+        { maMonHoc: "MT1003", tenMonHoc: "Giải tích 1", soTinChi: 4, targetLetter: "A" },
+        { maMonHoc: "PH1003", tenMonHoc: "Vật lý 1", soTinChi: 4, targetLetter: "A" },
+      ],
+      { profile: { mssv: "2311593" }, currentSemesterCode: "261" }
+    );
+    expect(targetSemCodes).toEqual(["20262"]);
+    expect(semesters).toHaveLength(1);
+    expect(semesters[0].retakes).toHaveLength(2);
+    expect(semesters[0].retakes.find((r) => r.code === "MT1003").letter).toBe("A");
+    expect(semesters[0].retakes.find((r) => r.code === "PH1003").letter).toBe("A");
   });
 });

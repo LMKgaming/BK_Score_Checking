@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { MotionConfig } from "motion/react";
 import {
   buildGradeSnapshot,
+  buildSemesterTrend,
   calculateExactGpa,
   createDemoBundle,
   createDemoEarlyGrades,
   diffGradeSnapshots,
   mergeSnapshotPreservingEarly,
   predictHonors,
+  syncCtdtBlocksWithGrades,
 } from "@bksc/core";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
@@ -56,6 +58,29 @@ function applySchemeMeta(stored) {
   else root.removeAttribute("data-theme");
 }
 
+function normalizeSem5Local(code) {
+  const raw = String(code || "").trim().toUpperCase();
+  if (/^\d{5}$/.test(raw)) return raw;
+  if (/^\d{3}$/.test(raw)) return `20${raw}`;
+  return "";
+}
+
+function flattenEarlyGradesBySem(bySem) {
+  const seen = new Set();
+  const list = [];
+  for (const semList of Object.values(bySem || {})) {
+    for (const eg of Array.isArray(semList) ? semList : []) {
+      const code = String(eg?.maMonHoc || "").trim().toUpperCase();
+      const sem5 = normalizeSem5Local(eg?.maHocKy);
+      const key = `${sem5}_${code}`;
+      if (!code || seen.has(key)) continue;
+      seen.add(key);
+      list.push(eg);
+    }
+  }
+  return list;
+}
+
 export function App({ dataSource, variant = "web" }) {
   const [bundle, setBundle] = useState(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
@@ -64,7 +89,8 @@ export function App({ dataSource, variant = "web" }) {
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("overview");
 
-  const [earlyGrades, setEarlyGrades] = useState([]);
+  const [earlyGradesBySem, setEarlyGradesBySem] = useState({});
+  const earlyGradesBySemRef = useRef({});
   const [loadedEarlySemester, setLoadedEarlySemester] = useState(null);
   const [earlyLoading, setEarlyLoading] = useState(false);
   const [earlyError, setEarlyError] = useState("");
@@ -75,6 +101,11 @@ export function App({ dataSource, variant = "web" }) {
   const isDemoModeRef = useRef(false);
   const sessionEpochRef = useRef(0);
   const ackEpochRef = useRef(0);
+
+  const earlyGrades = useMemo(
+    () => flattenEarlyGradesBySem(earlyGradesBySem),
+    [earlyGradesBySem]
+  );
 
   const applyUpdatedKeys = useCallback((nextKeys) => {
     updatedCourseKeysRef.current = nextKeys;
@@ -238,7 +269,8 @@ export function App({ dataSource, variant = "web" }) {
     setIsDemoMode(true);
     setLoading(false);
     setError("");
-    setEarlyGrades([]);
+    earlyGradesBySemRef.current = {};
+    setEarlyGradesBySem({});
     setLoadedEarlySemester(null);
     setEarlyError("");
     setMergeEarlyEnabled(false);
@@ -288,7 +320,8 @@ export function App({ dataSource, variant = "web" }) {
     setLoading(false);
     setBundle(null);
     setError("");
-    setEarlyGrades([]);
+    earlyGradesBySemRef.current = {};
+    setEarlyGradesBySem({});
     setLoadedEarlySemester(null);
     setEarlyError("");
     setMergeEarlyEnabled(false);
@@ -304,7 +337,12 @@ export function App({ dataSource, variant = "web" }) {
   const handleFetchEarly = async (semester) => {
     if (isDemoModeRef.current) {
       setEarlyError("");
-      setEarlyGrades(createDemoEarlyGrades());
+      const nextMap = {
+        ...earlyGradesBySemRef.current,
+        [semester]: createDemoEarlyGrades(semester),
+      };
+      earlyGradesBySemRef.current = nextMap;
+      setEarlyGradesBySem(nextMap);
       setLoadedEarlySemester(semester);
       return true;
     }
@@ -317,10 +355,13 @@ export function App({ dataSource, variant = "web" }) {
       const list = await dataSource.fetchEarlyGrades(semester);
       if (sessionEpochRef.current !== runSession || isDemoModeRef.current) return false;
       const nextEarly = Array.isArray(list) ? list : [];
-      setEarlyGrades(nextEarly);
+      const nextMap = { ...earlyGradesBySemRef.current, [semester]: nextEarly };
+      earlyGradesBySemRef.current = nextMap;
+      setEarlyGradesBySem(nextMap);
       setLoadedEarlySemester(semester);
       if (targetBundle) {
-        await checkAndSaveGradeSnapshot(targetBundle, nextEarly, {
+        const mergedEarly = flattenEarlyGradesBySem(nextMap);
+        await checkAndSaveGradeSnapshot(targetBundle, mergedEarly, {
           sessionEpoch: runSession,
           ackEpoch: runAck,
         });
@@ -357,6 +398,23 @@ export function App({ dataSource, variant = "web" }) {
       ctdtBlocks: bundle.ctdtBlocks,
     });
   }, [bundle, mergeEarlyEnabled, earlyGrades]);
+
+  const effectiveCtdtBlocks = useMemo(() => {
+    if (!bundle) return [];
+    return syncCtdtBlocksWithGrades(bundle.ctdtBlocks, bundle.transcriptCourses, {
+      earlyGrades: mergeEarlyEnabled ? earlyGrades : [],
+      summary: effectiveSummary,
+    });
+  }, [bundle, mergeEarlyEnabled, earlyGrades, effectiveSummary]);
+
+  const effectiveTrendSemesters = useMemo(() => {
+    if (!bundle) return [];
+    return buildSemesterTrend(bundle.transcriptCourses, bundle.scholarshipSemesters, {
+      earlyGrades,
+      mergeEarlyEnabled,
+      ctdtBlocks: bundle.ctdtBlocks,
+    });
+  }, [bundle, earlyGrades, mergeEarlyEnabled]);
 
   const effectivePredictions = useMemo(() => {
     if (!effectiveSummary) return [];
@@ -490,9 +548,9 @@ export function App({ dataSource, variant = "web" }) {
             summary={effectiveSummary}
             predictions={effectivePredictions}
             mergeEarlyEnabled={mergeEarlyEnabled}
-            scholarshipSemesters={bundle.scholarshipSemesters}
+            scholarshipSemesters={effectiveTrendSemesters}
             projectedSemesters={projectedSemesters}
-            ctdtBlocks={bundle.ctdtBlocks}
+            ctdtBlocks={effectiveCtdtBlocks}
             transcriptCourses={bundle.transcriptCourses}
             socialWork={bundle.socialWork ?? null}
           />
@@ -504,7 +562,7 @@ export function App({ dataSource, variant = "web" }) {
             studentId={bundle.profile?.mssv || "anon"}
             profile={bundle.profile}
             baseSummary={effectiveSummary}
-            ctdtBlocks={bundle.ctdtBlocks}
+            ctdtBlocks={effectiveCtdtBlocks}
             currentSemesterCode={bundle.currentSemesterCode}
             transcriptCourses={bundle.transcriptCourses}
             earlyGrades={earlyGrades}
@@ -520,8 +578,8 @@ export function App({ dataSource, variant = "web" }) {
             summary={effectiveSummary}
             transcriptCourses={bundle.transcriptCourses}
             dedupedCourses={effectiveSummary?.dedupedCourses}
-            scholarshipSemesters={bundle.scholarshipSemesters}
-            ctdtBlocks={bundle.ctdtBlocks}
+            scholarshipSemesters={effectiveTrendSemesters}
+            ctdtBlocks={effectiveCtdtBlocks}
             outsideCtdt={bundle.outsideCtdt}
             defaultSemester={bundle.currentSemesterCode}
             earlyGrades={earlyGrades}

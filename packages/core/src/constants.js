@@ -46,6 +46,17 @@ export const HONOR_TIERS = Object.freeze([
   { key: "average", name: "Trung bình", displayThreshold: 2.0, rawThreshold: 1.995 },
 ]);
 
+export function ceilTo2(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.ceil(num * 100 - 1e-9) / 100;
+}
+
+export function formatTierThreshold(tier) {
+  if (!tier) return "";
+  return `≥ ${tier.displayThreshold.toFixed(2)} (gốc ≥ ${tier.rawThreshold.toFixed(3)})`;
+}
+
 export const RETAKE_DEMOTION_RATIO = 0.05;
 export const LATEST_ATTEMPT_POLICY_SEMESTER = 20263;
 export const HCMUT_CURRICULUM_CATALOG_URL =

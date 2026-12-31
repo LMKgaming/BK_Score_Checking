@@ -135,6 +135,40 @@ function groupCtdtBlocks(ctdtCourses) {
   return [...map.values()];
 }
 
+function parseMyBkTimestamp(raw) {
+  if (typeof raw !== "string") return null;
+  const m = raw.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (!m) return null;
+  const [, d, mo, y, h = "0", mi = "0", s = "0"] = m;
+  const ts = Date.UTC(
+    Number(y),
+    Number(mo) - 1,
+    Number(d),
+    Number(h),
+    Number(mi),
+    Number(s)
+  );
+  return Number.isFinite(ts) ? ts : null;
+}
+
+function pickLatestUpdateTimestamp(ctdtUpdated, transcriptSemesters) {
+  let bestRaw = typeof ctdtUpdated === "string" ? ctdtUpdated.trim() : "";
+  let bestTs = parseMyBkTimestamp(bestRaw);
+
+  for (const sem of Array.isArray(transcriptSemesters) ? transcriptSemesters : []) {
+    const candidate = typeof sem?.capNhatCuoi === "string" ? sem.capNhatCuoi.trim() : "";
+    if (!candidate) continue;
+    const ts = parseMyBkTimestamp(candidate);
+    if (ts !== null && (bestTs === null || ts > bestTs)) {
+      bestTs = ts;
+      bestRaw = candidate;
+    } else if (!bestRaw) {
+      bestRaw = candidate;
+    }
+  }
+  return bestRaw;
+}
+
 function pickSettledValue(result, fallback) {
   return result.status === "fulfilled" && result.value !== null && result.value !== undefined
     ? result.value
@@ -297,7 +331,7 @@ export async function fetchStudentBundle(
     programName: ctdtSummary.tenctdt || "",
     applyYear: ctdtSummary.namapdung || "",
     currentSemesterTitle: transcriptMeta.namHocHocKyTen || "",
-    lastUpdated: ctdtSummary.capnhatcuoi || "",
+    lastUpdated: pickLatestUpdateTimestamp(ctdtSummary.capnhatcuoi, transcriptSemesters),
   };
 
   return {

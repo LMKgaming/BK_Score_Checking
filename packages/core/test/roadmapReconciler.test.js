@@ -406,4 +406,70 @@ describe("reconcileRoadmapWithTranscript", () => {
     expect(plannedBaseC.retakeCredits).toBe(0);
     expect(plannedBaseC.dedupedCourses.find((c) => c.maMonHoc === "EE4337")?.isRetake).toBe(false);
   });
+
+  it("does not emit bogus boost_future_grades suggestion when stillMeetsTargetTier is true", () => {
+    const transcriptCourses = [
+      { maHocKy: "20251", maMonHoc: "M1", tenMonHoc: "Nền", soTinChi: 90, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20261", maMonHoc: "CO3017", tenMonHoc: "KT", soTinChi: 3, diemSo: 8.3, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20261", maMonHoc: "SP1037", tenMonHoc: "TTHCM", soTinChi: 2, diemSo: 7.7, diemChu: "B", diemDat: "1" },
+    ];
+    const baseSummary = calculateExactGpa(transcriptCourses, { sotctl: "95/101" });
+    const result = reconcileRoadmapWithTranscript({
+      semesters: [
+        {
+          semCode: "20261",
+          courses: [
+            { code: "CO3017", credits: 3, letter: "A" },
+            { code: "SP1037", credits: 2, letter: "A" },
+          ],
+          retakes: [],
+        },
+        {
+          semCode: "20262",
+          courses: [
+            { code: "CO4029", credits: 2, letter: "A" },
+            { code: "CO4337", credits: 4, letter: "A" },
+          ],
+          retakes: [],
+        },
+      ],
+      transcriptCourses,
+      baseSummary,
+      profile: { mssv: "2311593" },
+      targetTierKey: "very_good",
+    });
+
+    expect(result.overallStatus).toBe("below");
+    expect(result.stillMeetsTargetTier).toBe(true);
+    expect(result.suggestions.find((s) => s.type === "boost_future_grades")).toBeUndefined();
+    expect(result.suggestions.map((s) => s.id)).toEqual(["settle_clean"]);
+  });
+
+  it("runs optimize_retakes against settledEvaluation.finalSummary instead of current baseSummary", () => {
+    // 114 TC, 400 pts4: 63*4 + 41*3 + 1*3.5 + 4*2.5 + 1*2.5 + 2*2 + 2*2.5 = 400
+    const exactCourses = [
+      { maHocKy: "20241", maMonHoc: "A1", tenMonHoc: "Core A", soTinChi: 63, diemSo: 9.0, diemChu: "A", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "B1", tenMonHoc: "Core B", soTinChi: 41, diemSo: 7.5, diemChu: "B", diemDat: "1" },
+      { maHocKy: "20261", maMonHoc: "BP1", tenMonHoc: "Core B+", soTinChi: 1, diemSo: 8.2, diemChu: "B+", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "PH1003", tenMonHoc: "Vật lý 1", soTinChi: 4, diemSo: 6.7, diemChu: "C+", diemDat: "1" },
+      { maHocKy: "20242", maMonHoc: "PH1007", tenMonHoc: "TN Vật lý", soTinChi: 1, diemSo: 6.5, diemChu: "C+", diemDat: "1" },
+      { maHocKy: "20251", maMonHoc: "SP1035", tenMonHoc: "CNXHKH", soTinChi: 2, diemSo: 6.4, diemChu: "C", diemDat: "1" },
+      { maHocKy: "20252", maMonHoc: "SP1039", tenMonHoc: "LSĐ", soTinChi: 2, diemSo: 6.7, diemChu: "C+", diemDat: "1" },
+    ];
+    const baseSummary = calculateExactGpa(exactCourses, { sotctl: "114/120" });
+    const result = reconcileRoadmapWithTranscript({
+      semesters: [
+        { semCode: "20261", courses: [{ code: "BP1", credits: 1, letter: "A" }], retakes: [] },
+        { semCode: "20262", courses: [{ code: "CO4029", credits: 2, letter: "A" }, { code: "CO4337", credits: 4, letter: "A" }], retakes: [] },
+      ],
+      transcriptCourses: exactCourses,
+      baseSummary,
+      profile: { mssv: "2311593" },
+      targetTierKey: "excellent",
+    });
+    const optSug = result.suggestions.find((s) => s.type === "optimize_retakes");
+    expect(optSug).toBeDefined();
+    expect(optSug.totalCredits).toBe(5);
+    expect(optSug.projectedGpa4Round2).toBe(3.6);
+  });
 });

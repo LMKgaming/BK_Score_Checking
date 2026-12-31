@@ -1,6 +1,6 @@
 import React from "react";
 import { motion } from "motion/react";
-import { score10ToLetter } from "@bksc/core";
+import { ceilTo2, score10ToLetter } from "@bksc/core";
 import { EASE_OUT, NumberTicker } from "../components/MotionPrimitives.jsx";
 import {
   CreditRing,
@@ -175,23 +175,29 @@ export function OverviewTab({
             <div>
               <h2>Xếp loại tốt nghiệp</h2>
               <p className="section-sub">
-                Tính theo điểm làm tròn 2 chữ số cho {summary.remainingCredits} tín chỉ còn lại.
+                Theo quy định làm tròn 0.01 (TB 280/TB-ĐHBK-ĐT), tính cho {summary.remainingCredits} tín chỉ còn lại.
               </p>
             </div>
           </div>
 
           <div className="tier-list">
             {predictions.map((t) => {
-              const barPct = Math.min(100, Math.round((summary.gpa4Exact / 4.0) * 100));
-              const maxPct = Math.min(100, Math.round((t.maxAchievableGpa4 / 4.0) * 100));
-              const markerPct = Math.min(100, Math.round((t.displayThreshold / 4.0) * 100));
+              const barPct = Math.min(100, Math.max(0, (summary.gpa4Exact / 4.0) * 100));
+              const maxPct = Math.min(100, Math.max(0, (t.maxAchievableGpa4 / 4.0) * 100));
+              const markerPct = Math.min(100, Math.max(0, (t.rawThreshold / 4.0) * 100));
 
               return (
                 <div key={t.key} className="tier-row">
                   <div className="tier-row-head">
                     <div className="row" style={{ gap: "0.5rem" }}>
                       <strong className="tier-name">{t.name}</strong>
-                      <span className="mono muted nowrap">≥ {t.displayThreshold.toFixed(2)}</span>
+                      <span
+                        className="mono muted nowrap"
+                        title={`Điểm hệ 4 làm tròn 0.01 theo TB 280/TB-ĐHBK-ĐT: cần tối thiểu ${t.rawThreshold.toFixed(3)} để làm tròn thành ${t.displayThreshold.toFixed(2)}`}
+                      >
+                        ≥ {t.displayThreshold.toFixed(2)}{" "}
+                        <span className="tier-raw-threshold">(gốc ≥ {t.rawThreshold.toFixed(3)})</span>
+                      </span>
                       {t.demotionWarning && (
                         <span className="pill pill-warn">Nguy cơ hạ bậc</span>
                       )}
@@ -219,14 +225,14 @@ export function OverviewTab({
                         {t.status === "guaranteed"
                           ? "Đã vượt mốc"
                           : t.status === "achievable"
-                            ? `TB ≥ ${t.requiredAvgGpa4.toFixed(2)}`
+                            ? `TB ≥ ${ceilTo2(t.requiredAvgGpa4).toFixed(2)}`
                             : `Tối đa ${t.maxAchievableGpa4.toFixed(4)}`}
                       </span>
                     </div>
                   </div>
 
                   <div className="tier-track" aria-hidden="true">
-                    <span className="tier-track-max" style={{ inlineSize: `${maxPct}%` }} />
+                    <span className="tier-track-max" style={{ inlineSize: `${maxPct.toFixed(2)}%` }} />
                     <motion.span
                       className={`tier-track-cur ${
                         t.status === "guaranteed"
@@ -235,12 +241,12 @@ export function OverviewTab({
                             ? "bg-accent"
                             : "bg-danger"
                       }`}
-                      style={{ inlineSize: `${barPct}%`, transformOrigin: "left center" }}
+                      style={{ inlineSize: `${barPct.toFixed(2)}%`, transformOrigin: "left center" }}
                       initial={{ scaleX: 0 }}
                       animate={{ scaleX: 1 }}
                       transition={{ duration: 0.65, ease: EASE_OUT }}
                     />
-                    <span className="tier-marker" style={{ insetInlineStart: `${markerPct}%` }} />
+                    <span className="tier-marker" style={{ insetInlineStart: `${markerPct.toFixed(2)}%` }} />
                   </div>
 
                   <p className="tier-hint">{getSmartAdvice(t, summary.gpa4Exact)}</p>

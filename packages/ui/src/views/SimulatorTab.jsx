@@ -5,9 +5,12 @@ import {
   LETTER_OPTIONS,
   LETTER_TO_GPA4,
   buildAutoPlannedCourses,
+  ceilTo2,
   evaluateRoadmapScenario,
+  formatSemesterLabel,
   rankRetakeCandidates,
   reconcileRoadmapWithTranscript,
+  scheduleImprovementsIntoRoadmap,
   simulateScenario,
 } from "@bksc/core";
 import { EASE_OUT, NumberTicker, SPRING_PILL } from "../components/MotionPrimitives.jsx";
@@ -334,22 +337,36 @@ export function SimulatorTab({
 
   const handleApplyRetakes = (selectedCourses) => {
     if (!Array.isArray(selectedCourses) || selectedCourses.length === 0) return;
+    let scheduledLabels = "";
     updateActiveScenario((sc) => {
       const map = new Map(sc.retakeOverrides.map((r) => [r.maMonHoc, r.targetLetter]));
       for (const c of selectedCourses) {
         map.set(c.maMonHoc, c.targetLetter);
       }
+      const nextOverrides = [...map.entries()].map(([maMonHoc, targetLetter]) => ({
+        maMonHoc,
+        targetLetter,
+      }));
+      const isRoadmap = sc.mode === "roadmap" || sc.semesters.length > 0;
+      if (!isRoadmap) {
+        return { ...sc, retakeOverrides: nextOverrides };
+      }
+      const { semesters: nextSems, targetSemCodes } = scheduleImprovementsIntoRoadmap(
+        sc.semesters,
+        selectedCourses,
+        { profile, currentSemesterCode }
+      );
+      scheduledLabels = targetSemCodes.map((code) => formatSemesterLabel(code)).join(", ");
       return {
         ...sc,
-        retakeOverrides: [...map.entries()].map(([maMonHoc, targetLetter]) => ({
-          maMonHoc,
-          targetLetter,
-        })),
+        mode: nextSems.length > 0 ? "roadmap" : sc.mode,
+        semesters: nextSems,
+        retakeOverrides: nextOverrides,
       };
     });
     setStatusMsg(
       activeIsRoadmap
-        ? `Đã lưu ${selectedCourses.length} môn cải thiện vào Danh sách môn của kịch bản "${activeScenario.name}". Lộ trình học kỳ đang bật nên GPA lộ trình sẽ không tự thay đổi trừ khi bạn thêm các môn này vào một học kỳ.`
+        ? `Đã xếp ${selectedCourses.length} môn cải thiện vào lộ trình (${scheduledLabels || "học kỳ kế tiếp"}) và cập nhật GPA lộ trình cho kịch bản "${activeScenario.name}".`
         : `Đã áp dụng ${selectedCourses.length} môn cải thiện vào kịch bản "${activeScenario.name}".`
     );
   };
@@ -395,11 +412,33 @@ export function SimulatorTab({
       maMonHoc,
       targetLetter,
     }));
+
+    let nextSemesters = activeScenario.semesters;
+    let scheduledLabels = "";
+    if (activeIsRoadmap) {
+      const baseSems = roadmapReconciliation?.hasReconcilableSemesters
+        ? roadmapReconciliation.settledSemesters
+        : activeScenario.semesters;
+      const scheduled = scheduleImprovementsIntoRoadmap(baseSems, selected, {
+        profile,
+        currentSemesterCode,
+      });
+      nextSemesters = scheduled.semesters;
+      scheduledLabels = scheduled.targetSemCodes
+        .map((code) => formatSemesterLabel(code))
+        .join(", ");
+    }
+
     const nextState = {
       ...scenariosState,
       scenarios: scenariosState.scenarios.map((sc) =>
         sc.id === scenariosState.activeId
-          ? { ...sc, retakeOverrides: nextOverrides }
+          ? {
+              ...sc,
+              mode: activeIsRoadmap && nextSemesters.length > 0 ? "roadmap" : sc.mode,
+              semesters: activeIsRoadmap ? nextSemesters : sc.semesters,
+              retakeOverrides: nextOverrides,
+            }
           : sc
       ),
     };
@@ -409,14 +448,19 @@ export function SimulatorTab({
       saveScenariosState(studentId, nextState);
       savedOk = true;
     } catch {}
-    const baseMsg = savedOk
-      ? `Đã áp dụng và tự động lưu ${selected.length} môn cải thiện vào Danh sách môn của kịch bản "${activeScenario.name}".`
-      : `Đã áp dụng ${selected.length} môn cải thiện vào Danh sách môn của kịch bản "${activeScenario.name}", nhưng không thể lưu trên trình duyệt này.`;
-    setStatusMsg(
-      activeIsRoadmap
-        ? `${baseMsg} Lộ trình học kỳ đang bật nên GPA lộ trình sẽ không tự thay đổi trừ khi bạn thêm các môn này vào một học kỳ.`
-        : baseMsg
-    );
+    if (activeIsRoadmap) {
+      setStatusMsg(
+        savedOk
+          ? `Đã xếp và tự động lưu ${selected.length} môn cải thiện vào lộ trình (${scheduledLabels || "học kỳ kế tiếp"}) cho kịch bản "${activeScenario.name}".`
+          : `Đã xếp ${selected.length} môn cải thiện vào lộ trình (${scheduledLabels || "học kỳ kế tiếp"}) cho kịch bản "${activeScenario.name}", nhưng không thể lưu trên trình duyệt này.`
+      );
+    } else {
+      setStatusMsg(
+        savedOk
+          ? `Đã áp dụng và tự động lưu ${selected.length} môn cải thiện vào Danh sách môn của kịch bản "${activeScenario.name}".`
+          : `Đã áp dụng ${selected.length} môn cải thiện vào Danh sách môn của kịch bản "${activeScenario.name}", nhưng không thể lưu trên trình duyệt này.`
+      );
+    }
   };
 
   const handleCreateScenario = () => {
@@ -725,9 +769,9 @@ export function SimulatorTab({
                 {milestone.mode === "achieved"
                   ? displaySummary.exceedsRetakeLimit
                     ? "Đạt GPA nhưng vượt 5% học lại, có nguy cơ hạ bậc"
-                    : `Đạt mốc ${milestone.primary.displayThreshold.toFixed(2)}`
+                    : `Đạt mốc ${milestone.primary.displayThreshold.toFixed(2)} (gốc ≥ ${milestone.primary.rawThreshold.toFixed(3)})`
                   : milestone.mode === "achievable"
-                    ? `Cần TB ≥ ${milestone.primary.requiredAvgGpa4.toFixed(2)}`
+                    ? `Cần TB ≥ ${ceilTo2(milestone.primary.requiredAvgGpa4).toFixed(2)}`
                     : `Tối đa ${milestone.primary.maxAchievableGpa4.toFixed(4)}`}
               </span>
             )}
@@ -1084,6 +1128,7 @@ export function SimulatorTab({
           baseSummary={baseSummary}
           tuitionConfig={activeScenario.tuitionConfig}
           roadmapEvaluation={activeIsRoadmap ? activeEntry?.evaluated : null}
+          plannedCourses={plannedCourses}
           onApplyRetakes={handleApplyRetakes}
         />
       )}

@@ -21,6 +21,58 @@ function roundTo(value, decimals) {
   return Math.round((value + Number.EPSILON) * factor) / factor;
 }
 
+function estimateMinRetakeCredits(dedupedCourses, shortfall, excludedSurplusCourses = []) {
+  if (!Array.isArray(dedupedCourses) || dedupedCourses.length === 0 || shortfall <= 0) {
+    return null;
+  }
+  const excludedSet = new Set(
+    (Array.isArray(excludedSurplusCourses) ? excludedSurplusCourses : [])
+      .map((c) => String(c?.maMonHoc ?? c?.code ?? "").trim().toUpperCase())
+      .filter(Boolean)
+  );
+  const candidates = [];
+  for (const c of dedupedCourses) {
+    if (c?.isPlanned) continue;
+    const code = String(c?.maMonHoc ?? c?.code ?? "").trim().toUpperCase();
+    if (code && excludedSet.has(code)) continue;
+    const credits = Number(c?.soTinChi) || 0;
+    const gpa4 =
+      typeof c?.gpa4 === "number"
+        ? c.gpa4
+        : LETTER_TO_GPA4[String(c?.diemChu || "").toUpperCase()] ?? null;
+    if (credits <= 0 || gpa4 === null || gpa4 >= 4.0) continue;
+    const density = 4.0 - gpa4;
+    candidates.push({ credits, density, gain: density * credits });
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => {
+    if (Math.abs(b.density - a.density) > 1e-12) return b.density - a.density;
+    if (Math.abs(b.gain - a.gain) > 1e-12) return b.gain - a.gain;
+    return a.credits - b.credits;
+  });
+  let gained = 0;
+  let creditsUsed = 0;
+  for (const item of candidates) {
+    gained += item.gain;
+    creditsUsed += item.credits;
+    if (gained + 1e-9 >= shortfall) return creditsUsed;
+  }
+  return null;
+}
+
+function formatRetakeHint(tier, shortfall, gpaSummary) {
+  const estCredits = estimateMinRetakeCredits(
+    gpaSummary?.dedupedCourses,
+    shortfall,
+    gpaSummary?.excludedSurplusElectiveCourses
+  );
+  const thresholdNote = `(mốc gốc ≥ ${tier.rawThreshold.toFixed(3)} → ${tier.displayThreshold.toFixed(2)})`;
+  if (estCredits !== null) {
+    return `Thiếu ${shortfall.toFixed(2)} điểm quy đổi ${thresholdNote} — ước tính cần cải thiện khoảng ${estCredits} TC lên A (xem tab Thử tính điểm → Tối ưu cải thiện).`;
+  }
+  return `Thiếu ${shortfall.toFixed(2)} điểm quy đổi ${thresholdNote} — cải thiện khoảng ${Math.ceil(shortfall)} TC từ B lên A.`;
+}
+
 export function predictHonors(gpaSummary, { extraCredits = 0 } = {}) {
   const gradedCredits = Number(gpaSummary?.gradedCredits) || 0;
   const totalGradePoints4 = Number(gpaSummary?.totalGradePoints4) || 0;
@@ -55,7 +107,7 @@ export function predictHonors(gpaSummary, { extraCredits = 0 } = {}) {
       } else {
         status = "impossible_without_retake";
         const shortfall = Math.max(0, (tier.rawThreshold - gpa4Exact) * gradedCredits);
-        retakeHint = `Thiếu ${shortfall.toFixed(2)} điểm quy đổi — cải thiện khoảng ${Math.ceil(shortfall)} TC từ B lên A hoặc học thêm ${Math.ceil(shortfall / Math.max(0.05, 4.0 - tier.rawThreshold))} TC đạt A.`;
+        retakeHint = formatRetakeHint(tier, shortfall, gpaSummary);
       }
     } else if (minAchievableGpa4 + 1e-12 >= tier.rawThreshold) {
       status = "guaranteed";
@@ -67,10 +119,7 @@ export function predictHonors(gpaSummary, { extraCredits = 0 } = {}) {
     } else {
       status = "impossible_without_retake";
       requiredAvgGpa4 = roundTo((neededTotalPoints - totalGradePoints4) / remainingTotal, 4);
-      const extraACredits = Math.ceil(
-        deficitGradePoints / Math.max(0.05, 4.0 - tier.rawThreshold)
-      );
-      retakeHint = `Thiếu ${deficitGradePoints.toFixed(2)} điểm quy đổi — cải thiện khoảng ${Math.ceil(deficitGradePoints)} TC từ B lên A hoặc học thêm ${extraACredits} TC đạt A.`;
+      retakeHint = formatRetakeHint(tier, deficitGradePoints, gpaSummary);
     }
 
     const demotionWarning =

@@ -1,4 +1,4 @@
-import { isCoursePassed, isGraduationCourse, normalizeVi } from "./academicRules.js";
+import { isCoursePassed, isGraduationBlock, isGraduationCourse, normalizeVi } from "./academicRules.js";
 import {
   LATEST_ATTEMPT_POLICY_SEMESTER,
   LETTER_TO_GPA4,
@@ -545,12 +545,20 @@ export function calculateExactGpa(
   ctdtSummary = {},
   { earlyGrades = [], ctdtBlocks = [] } = {}
 ) {
-  const existingCodes = new Set();
+  const existingOfficialSemKeys = new Set();
+  const existingGradedCodes = new Set();
   const baseRows = Array.isArray(transcriptCourses) ? transcriptCourses : [];
 
   for (const row of baseRows) {
     const code = String(row?.maMonHoc || "").trim().toUpperCase();
-    if (code) existingCodes.add(code);
+    if (!code) continue;
+    const sem5 = normalizeSemesterCode5(row?.maHocKy);
+    if (isGpaEligibleCourse(row)) {
+      if (sem5) existingOfficialSemKeys.add(`${sem5}_${code}`);
+      existingGradedCodes.add(code);
+    } else if (String(row?.maHocKy || "").trim().toUpperCase() === "BL") {
+      existingGradedCodes.add(code);
+    }
   }
 
   let mergedEarlyCount = 0;
@@ -559,7 +567,13 @@ export function calculateExactGpa(
 
   for (const eg of Array.isArray(earlyGrades) ? earlyGrades : []) {
     const code = String(eg?.maMonHoc || "").trim().toUpperCase();
-    if (!code || existingCodes.has(code)) continue;
+    if (!code) continue;
+    const egSem5 = normalizeSemesterCode5(eg?.maHocKy);
+    if (egSem5) {
+      if (existingOfficialSemKeys.has(`${egSem5}_${code}`)) continue;
+    } else if (existingGradedCodes.has(code)) {
+      continue;
+    }
     const score = eg?.totalGrade;
     const credits = Number(eg?.soTinChi) || 0;
     if (credits <= 0 || typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 10) {
@@ -567,7 +581,7 @@ export function calculateExactGpa(
     }
     const letter = eg?.diemChu && eg.diemChu in LETTER_TO_GPA4 ? eg.diemChu : score10ToLetter(score);
     earlyRowsToMerge.push({
-      maHocKy: eg.maHocKy || "EARLY",
+      maHocKy: egSem5 || eg.maHocKy || "EARLY",
       maMonHoc: code,
       tenMonHoc: eg.tenMonHoc || code,
       soTinChi: credits,
@@ -576,7 +590,10 @@ export function calculateExactGpa(
       diemDat: letter === "F" ? "0" : "1",
       isEarlyGrade: true,
     });
-    existingCodes.add(code);
+    if (egSem5) {
+      existingOfficialSemKeys.add(`${egSem5}_${code}`);
+    }
+    existingGradedCodes.add(code);
     mergedEarlyCount += 1;
     mergedEarlyCredits += credits;
   }
@@ -960,4 +977,257 @@ export function calculateMajorGpa(ctdtBlocks, dedupedCourses, selectedBlockIds) 
     courseCount: summary.courseCount,
     selectedCount: uniqueSelectedIds.length,
   };
+}
+
+function mergeEarlyRowsForCalculation(baseRows, earlyGrades = []) {
+  const existingOfficialSemKeys = new Set();
+  const existingGradedCodes = new Set();
+  for (const row of baseRows) {
+    const code = String(row?.maMonHoc || "").trim().toUpperCase();
+    if (!code) continue;
+    const sem5 = normalizeSemesterCode5(row?.maHocKy);
+    if (isGpaEligibleCourse(row)) {
+      if (sem5) existingOfficialSemKeys.add(`${sem5}_${code}`);
+      existingGradedCodes.add(code);
+    } else if (String(row?.maHocKy || "").trim().toUpperCase() === "BL") {
+      existingGradedCodes.add(code);
+    }
+  }
+
+  const extras = [];
+  const earlyUpdatedSems = new Set();
+  for (const eg of Array.isArray(earlyGrades) ? earlyGrades : []) {
+    const code = String(eg?.maMonHoc || "").trim().toUpperCase();
+    if (!code) continue;
+    const egSem5 = normalizeSemesterCode5(eg?.maHocKy);
+    if (egSem5) {
+      if (existingOfficialSemKeys.has(`${egSem5}_${code}`)) continue;
+    } else if (existingGradedCodes.has(code)) {
+      continue;
+    }
+    const score = eg?.totalGrade;
+    const credits = Number(eg?.soTinChi) || 0;
+    if (credits <= 0 || typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 10) {
+      continue;
+    }
+    const letter = eg?.diemChu && eg.diemChu in LETTER_TO_GPA4 ? eg.diemChu : score10ToLetter(score);
+    extras.push({
+      maHocKy: egSem5 || eg.maHocKy || "EARLY",
+      maMonHoc: code,
+      tenMonHoc: eg.tenMonHoc || code,
+      soTinChi: credits,
+      diemSo: score,
+      diemChu: letter,
+      diemDat: letter === "F" ? "0" : "1",
+      isEarlyGrade: true,
+    });
+    if (egSem5) {
+      existingOfficialSemKeys.add(`${egSem5}_${code}`);
+      earlyUpdatedSems.add(egSem5);
+    }
+    existingGradedCodes.add(code);
+  }
+
+  return {
+    rows: extras.length > 0 ? [...baseRows, ...extras] : baseRows,
+    earlyUpdatedSems,
+  };
+}
+
+/**
+ * Pure helper that projects newer transcriptCourses / earlyGrades (and elective spillover
+ * computed by calculateExactGpa) onto stale ctdtBlocks without mutating input blocks.
+ * Callers must keep passing raw ctdtBlocks to calculateExactGpa to avoid double-applying spillover.
+ */
+export function syncCtdtBlocksWithGrades(
+  ctdtBlocks,
+  transcriptCourses = [],
+  { earlyGrades = [], summary = null } = {}
+) {
+  const blocks = Array.isArray(ctdtBlocks) ? ctdtBlocks : [];
+  if (blocks.length === 0) return [];
+
+  const baseRows = Array.isArray(transcriptCourses) ? transcriptCourses : [];
+  const hasEarly = Array.isArray(earlyGrades) && earlyGrades.length > 0;
+  const effectiveSummary =
+    summary && typeof summary === "object"
+      ? summary
+      : calculateExactGpa(baseRows, {}, { earlyGrades, ctdtBlocks: blocks });
+
+  const dedupedList = Array.isArray(effectiveSummary?.dedupedCourses)
+    ? effectiveSummary.dedupedCourses
+    : deduplicateCourses(
+        hasEarly ? mergeEarlyRowsForCalculation(baseRows, earlyGrades).rows : baseRows
+      ).deduped;
+
+  const effectiveByCode = new Map();
+  for (const c of dedupedList) {
+    const code = String(c?.maMonHoc || "").trim().toUpperCase();
+    if (!code) continue;
+    effectiveByCode.set(code, { ...c, _isPassOnly: false });
+  }
+
+  for (const row of baseRows) {
+    const code = String(row?.maMonHoc || "").trim().toUpperCase();
+    if (!code || effectiveByCode.has(code)) continue;
+    const letter = String(row?.diemChu || "").trim().toUpperCase();
+    const isPassOnly =
+      isExemptRow(row) ||
+      letter === "DT" ||
+      (String(row?.diemDat) === "1" && Number(row?.soTinChi) === 0);
+    if (isPassOnly) {
+      effectiveByCode.set(code, {
+        ...row,
+        maMonHoc: code,
+        diemChu: letter,
+        _isPassOnly: true,
+      });
+    }
+  }
+
+  let remainingSpillCredits = Math.max(
+    0,
+    Number(effectiveSummary?.spilledToFreeElectiveCredits) || 0
+  );
+
+  return blocks.map((block) => {
+    const isGradBlock = isGraduationBlock(block);
+    const origCourses = Array.isArray(block?.courses) ? block.courses : [];
+    const seenCodes = new Set();
+    let syncedPassedCredits = 0;
+    let newlyPassedCredits = 0;
+    let newlyFailedCredits = 0;
+
+    const updatedCourses = origCourses.map((course) => {
+      const code = String(course?.maMonHoc || "").trim().toUpperCase();
+      const origCredits = Number(course?.soTinChi) || 0;
+      const origPassed = Boolean(course?.passed);
+      const origTempPass = Boolean(course?.temporaryPass);
+
+      const rec = code ? effectiveByCode.get(code) : null;
+      let nextCourse;
+      if (rec) {
+        const isGrad = isGradBlock || isGraduationCourse(course, blocks);
+        const syncedPassed = rec._isPassOnly
+          ? true
+          : isCoursePassed(rec, { isGraduation: isGrad });
+        nextCourse = {
+          ...course,
+          diemSo: rec.diemSo !== undefined ? rec.diemSo : course.diemSo,
+          diemChu: rec.diemChu || course.diemChu,
+          passed: syncedPassed,
+          isEarlyRow: Boolean(rec.isEarlyGrade),
+        };
+      } else {
+        nextCourse = { ...course };
+      }
+
+      if (code && !seenCodes.has(code)) {
+        seenCodes.add(code);
+        if (nextCourse.passed) {
+          syncedPassedCredits += origCredits;
+        }
+        if (!origPassed && !origTempPass && nextCourse.passed) {
+          newlyPassedCredits += origCredits;
+        } else if (origPassed && !nextCourse.passed) {
+          newlyFailedCredits += origCredits;
+        }
+      }
+
+      return nextCourse;
+    });
+
+    const requiredCredits = Number(block?.requiredCredits) || 0;
+    const rawEarned = Math.max(0, Number(block?.earnedCredits) || 0);
+    let earnedCredits = rawEarned;
+    let completed = Boolean(block?.completed);
+
+    if (requiredCredits > 0) {
+      if (isFreeElectiveBlock(block)) {
+        const baseEarned = Math.max(rawEarned, syncedPassedCredits);
+        const spillUsed = Math.min(
+          Math.max(0, requiredCredits - baseEarned),
+          remainingSpillCredits
+        );
+        remainingSpillCredits -= spillUsed;
+        earnedCredits = Math.min(requiredCredits, baseEarned + spillUsed);
+      } else if (newlyFailedCredits > 0) {
+        earnedCredits = Math.min(
+          requiredCredits,
+          Math.max(0, rawEarned + newlyPassedCredits - newlyFailedCredits)
+        );
+      } else {
+        earnedCredits = Math.min(
+          requiredCredits,
+          Math.max(rawEarned + newlyPassedCredits, syncedPassedCredits)
+        );
+      }
+      completed = earnedCredits >= requiredCredits;
+    }
+
+    return {
+      ...block,
+      earnedCredits,
+      completed,
+      courses: updatedCourses,
+    };
+  });
+}
+
+/**
+ * Merges scholarshipSemesters with newer semesters present in transcriptCourses
+ * (and optional earlyGrades when mergeEarlyEnabled is true).
+ * Returns array sorted descending by semester code (matching GpaTrendChart's .reverse()).
+ */
+export function buildSemesterTrend(
+  transcriptCourses = [],
+  scholarshipSemesters = [],
+  { earlyGrades = [], mergeEarlyEnabled = false, ctdtBlocks = [] } = {}
+) {
+  const bySem = new Map();
+  for (const s of Array.isArray(scholarshipSemesters) ? scholarshipSemesters : []) {
+    const rawCode = String(s?.maNamHocHocKy || "").trim().toUpperCase();
+    if (!rawCode || rawCode === "BL") continue;
+    const sem5 = normalizeSemesterCode5(rawCode);
+    if (!sem5) continue;
+    bySem.set(sem5, { ...s, maNamHocHocKy: sem5 });
+  }
+
+  const baseRows = Array.isArray(transcriptCourses) ? transcriptCourses : [];
+  const { rows: effectiveRows, earlyUpdatedSems } = mergeEarlyEnabled
+    ? mergeEarlyRowsForCalculation(baseRows, earlyGrades)
+    : { rows: baseRows, earlyUpdatedSems: new Set() };
+
+  const semSet = new Set();
+  for (const row of effectiveRows) {
+    const sem5 = normalizeSemesterCode5(row?.maHocKy);
+    if (sem5) semSet.add(sem5);
+  }
+  const sortedSems = [...semSet].sort(
+    (a, b) => parseSemesterNumeric(a) - parseSemesterNumeric(b)
+  );
+
+  for (const sem5 of sortedSems) {
+    if (bySem.has(sem5) && !earlyUpdatedSems.has(sem5)) continue;
+    const semSum = calculateSemesterSummary(effectiveRows, sem5);
+    if (semSum.gradedCredits <= 0) continue;
+
+    const semNum = parseSemesterNumeric(sem5);
+    const upToRows = effectiveRows.filter((row) => {
+      const n = parseSemesterNumeric(row?.maHocKy);
+      return n === 0 || n <= semNum;
+    });
+    const cumSum = calculateExactGpa(upToRows, {}, { ctdtBlocks });
+
+    bySem.set(sem5, {
+      maNamHocHocKy: sem5,
+      diemTBTLHKHe4: semSum.gpa4Round2.toFixed(2),
+      diemTBTLChungHe4: cumSum.gpa4Round2.toFixed(2),
+      diemTBTLHKHe10: semSum.gpa10Round2.toFixed(2),
+    });
+  }
+
+  return [...bySem.values()].sort(
+    (a, b) => parseSemesterNumeric(b.maNamHocHocKy) - parseSemesterNumeric(a.maNamHocHocKy)
+  );
 }
